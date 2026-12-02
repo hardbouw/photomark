@@ -1,0 +1,141 @@
+use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder, SubmenuBuilder};
+use tauri::{AppHandle, Emitter, Wry};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+
+fn raw_body<'a>(request: &'a Request<'_>) -> Result<&'a [u8], String> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => Ok(bytes),
+        _ => Err("expected raw bytes".into()),
+    }
+}
+
+/// Writes PNG bytes to the system clipboard as an image.
+#[tauri::command]
+async fn clipboard_write_png(app: AppHandle, request: Request<'_>) -> Result<(), String> {
+    let bytes = raw_body(&request)?;
+    let img = tauri::image::Image::from_bytes(bytes).map_err(|e| e.to_string())?;
+    app.clipboard().write_image(&img).map_err(|e| e.to_string())
+}
+
+/// Reads an image from the clipboard. Returns [width u32 LE][height u32 LE][RGBA bytes].
+#[tauri::command]
+async fn clipboard_read_image(app: AppHandle) -> Result<Response, String> {
+    let img = app.clipboard().read_image().map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(8 + img.rgba().len());
+    out.extend_from_slice(&img.width().to_le_bytes());
+    out.extend_from_slice(&img.height().to_le_bytes());
+    out.extend_from_slice(img.rgba());
+    Ok(Response::new(out))
+}
+
+/// Converts PNG bytes to lossless WebP (WKWebView cannot encode WebP from a canvas).
+#[tauri::command]
+async fn encode_webp(request: Request<'_>) -> Result<Response, String> {
+    let bytes = raw_body(&request)?;
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    let mut out = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut out)
+        .encode(img.as_raw(), img.width(), img.height(), image::ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    Ok(Response::new(out))
+}
+
+fn item(app: &AppHandle, id: &str, text: &str, accel: Option<&str>) -> tauri::Result<MenuItem<Wry>> {
+    let mut b = MenuItemBuilder::with_id(id, text);
+    if let Some(a) = accel {
+        b = b.accelerator(a);
+    }
+    b.build(app)
+}
+
+fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
+    let app_menu = SubmenuBuilder::new(app, "PhotoMark")
+        .about(None)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .item(&item(app, "quit", "Quit PhotoMark", Some("CmdOrCtrl+Q"))?)
+        .build()?;
+
+    let file = SubmenuBuilder::new(app, "File")
+        .item(&item(app, "open", "Open…", Some("CmdOrCtrl+O"))?)
+        .item(&item(app, "paste-image", "New from Clipboard", Some("CmdOrCtrl+Alt+V"))?)
+        .separator()
+        .item(&item(app, "save", "Save", Some("CmdOrCtrl+S"))?)
+        .item(&item(app, "save-as", "Save As…", Some("CmdOrCtrl+Shift+S"))?)
+        .item(&item(app, "copy-result", "Copy Result", Some("CmdOrCtrl+Shift+C"))?)
+        .separator()
+        .item(&item(app, "close-image", "Close Image", Some("CmdOrCtrl+W"))?)
+        .build()?;
+
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .item(&item(app, "undo", "Undo", Some("CmdOrCtrl+Z"))?)
+        .item(&item(app, "redo", "Redo", Some("CmdOrCtrl+Shift+Z"))?)
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .separator()
+        .item(&item(app, "duplicate", "Duplicate", Some("CmdOrCtrl+D"))?)
+        .item(&item(app, "delete", "Delete", None)?)
+        .separator()
+        .item(&item(app, "bring-forward", "Bring Forward", Some("CmdOrCtrl+]"))?)
+        .item(&item(app, "send-backward", "Send Backward", Some("CmdOrCtrl+["))?)
+        .build()?;
+
+    let image = SubmenuBuilder::new(app, "Image")
+        .item(&item(app, "crop", "Crop", None)?)
+        .item(&item(app, "resize", "Resize Image…", Some("CmdOrCtrl+Alt+I"))?)
+        .separator()
+        .item(&item(app, "rotate-left", "Rotate Left", Some("CmdOrCtrl+Alt+L"))?)
+        .item(&item(app, "rotate-right", "Rotate Right", Some("CmdOrCtrl+Alt+R"))?)
+        .item(&item(app, "flip-h", "Flip Horizontal", None)?)
+        .item(&item(app, "flip-v", "Flip Vertical", None)?)
+        .build()?;
+
+    let view = SubmenuBuilder::new(app, "View")
+        .item(&item(app, "zoom-fit", "Fit to Window", Some("CmdOrCtrl+0"))?)
+        .item(&item(app, "zoom-100", "Actual Size", Some("CmdOrCtrl+1"))?)
+        .item(&item(app, "zoom-in", "Zoom In", Some("CmdOrCtrl+="))?)
+        .item(&item(app, "zoom-out", "Zoom Out", Some("CmdOrCtrl+-"))?)
+        .separator()
+        .fullscreen()
+        .build()?;
+
+    let window = SubmenuBuilder::new(app, "Window").minimize().build()?;
+
+    MenuBuilder::new(app)
+        .items(&[&app_menu, &file, &edit, &image, &view, &window])
+        .build()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .invoke_handler(tauri::generate_handler![
+            clipboard_write_png,
+            clipboard_read_image,
+            encode_webp
+        ])
+        .setup(|app| {
+            let menu = build_menu(app.handle())?;
+            app.set_menu(menu)?;
+            app.on_menu_event(|app, event| {
+                let _ = app.emit("menu", event.id().0.clone());
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
