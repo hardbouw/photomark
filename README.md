@@ -38,7 +38,7 @@ Does the same, then installs the app into `/Applications` (quit PhotoMark first)
 npm run build:fedora
 ```
 
-Builds the Fedora x86_64 package in a Fedora container (needs Docker): the `.rpm` lands in `src-tauri/target/fedora/`. Install it on Fedora with `sudo dnf install ./PhotoMark-*.x86_64.rpm`. On Apple silicon the container is emulated, so the first build is slow; later builds reuse the cached toolchain and crates.
+Builds the Fedora x86_64 package in a Fedora container (needs Docker): the `.rpm` lands in `releases/fedora/` and is committed with the code. Install it on Fedora with `sudo dnf install ./PhotoMark-*.x86_64.rpm`. On Apple silicon the container is emulated, so the first build is slow; later builds reuse the cached toolchain and crates.
 
 `npm run dev` runs the editor in a plain browser (no native menu, clipboard plugin or file dialogs) for quick UI work.
 

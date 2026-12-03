@@ -4,6 +4,7 @@
 # Needs Docker. On Apple silicon the x86_64 container runs under emulation, so the first build is slow.
 # - The system packages live in a builder image (photomark-fedora-builder), made once.
 # - The Rust toolchain, crates, npm cache and build output live in the "photomark-fedora-cache" volume.
+# The .rpm goes to releases/fedora/ and is committed with the code (see CLAUDE.md).
 # Built on Fedora 43 so the package also installs on newer releases (glibc is forward compatible).
 # Docker's default memory (~4 GB) can't hold parallel rustc jobs plus full LTO, so this build
 # uses 2 jobs and skips LTO (the macOS build keeps the full release profile).
@@ -11,7 +12,7 @@ set -e
 cd "$(dirname "$0")/.."
 FEDORA=${FEDORA:-43}
 IMAGE="photomark-fedora-builder:$FEDORA"
-OUT="$PWD/src-tauri/target/fedora"
+OUT="$PWD/releases/fedora"
 mkdir -p "$OUT"
 
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
