@@ -34,6 +34,12 @@ npm run install-app
 
 Does the same, then installs the app into `/Applications` (quit PhotoMark first). The app is ad-hoc signed, not notarised: a copy downloaded from elsewhere needs right-click → Open on first launch.
 
+```bash
+npm run build:fedora
+```
+
+Builds the Fedora x86_64 package in a Fedora container (needs Docker): the `.rpm` lands in `src-tauri/target/fedora/`. Install it on Fedora with `sudo dnf install ./PhotoMark-*.x86_64.rpm`. On Apple silicon the container is emulated, so the first build is slow; later builds reuse the cached toolchain and crates.
+
 `npm run dev` runs the editor in a plain browser (no native menu, clipboard plugin or file dialogs) for quick UI work.
 
 ## Shortcuts
@@ -65,7 +71,7 @@ Does the same, then installs the app into `/Applications` (quit PhotoMark first)
 | W | Magic wand | Esc | Clear the wand selection |
 | M | Transparency eraser | [ / ] | Transparency eraser size |
 
-Selections work like Microsoft Paint: drag inside a selection to move it (⌥-drag moves a copy), drag its handles to resize or rotate, ⌫ fills it with the background colour (Colour 2), Esc / Enter / clicking outside places it. With a selection active, Rotate and Flip apply to the selection. *Transparent selection* (Selection menu, or the options bar while a selection tool is active) leaves background-coloured pixels out when moving or pasting; near matches count too, so off-white scans and JPEGs key out cleanly.
+Selections work like Microsoft Paint: drag inside a selection to move it (⌥-drag moves a copy), drag its handles to stretch or rotate the selected pixels (hold ⇧ on a corner handle to keep the proportions), ⌫ fills it with the background colour (Colour 2), Esc / Enter / clicking outside places it. With a selection active, Rotate and Flip apply to the selection. *Transparent selection* (Selection menu, or the options bar while a selection tool is active) leaves background-coloured pixels out when moving or pasting; near matches count too, so off-white scans and JPEGs key out cleanly.
 
 ### Transparency
 

@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "dmg": "sh scripts/make-dmg.sh",
-    "install-app": "sh scripts/make-dmg.sh --install"
+    "install-app": "sh scripts/make-dmg.sh --install",
+    "build:fedora": "sh scripts/build-fedora.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

@@ -110,6 +110,11 @@ export function EditorStage() {
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [liveMask, setLiveMask] = useState<HTMLCanvasElement | null>(null);
   const brushRef = useRef<HTMLDivElement>(null);
+  // Handle drag on a fresh selection outline: the pixels are lifted on the first move and follow the proxy box.
+  const selProxyRef = useRef<Konva.Rect>(null);
+  const [selGesture, setSelGesture] = useState<{ rect: R; floatId: string | null } | null>(null);
+  const selGestureRef = useRef(selGesture);
+  selGestureRef.current = selGesture;
   const act = useRef<Interaction | null>(null);
 
   const stepNumbers = useStepNumbers(annotations);
@@ -209,6 +214,12 @@ export function EditorStage() {
     const tr = trRef.current;
     const stage = stageRef.current;
     if (!tr || !stage) return;
+    const proxy = selProxyRef.current;
+    if (proxy && isSelectTool(tool)) {
+      if (tr.nodes()[0] !== proxy) tr.nodes([proxy]);
+      tr.getLayer()?.batchDraw();
+      return;
+    }
     const floatId = isSelectTool(tool) && pixelSel?.kind === 'float' ? pixelSel.id : null;
     const ids = floatId ? [floatId] : tool === 'select' && !singleLine ? selection.filter((id) => id !== editingTextId) : [];
     const nodes = ids.map((id) => stage.findOne('#' + id)).filter(Boolean) as Konva.Node[];
@@ -630,6 +641,50 @@ export function EditorStage() {
     });
   };
 
+  // ── handles on a selection outline (Paint: dragging a handle stretches the selected pixels) ──
+  const onSelProxyTransformStart = () => {
+    const ps = useStore.getState().pixelSel;
+    if (ps?.kind !== 'outline') return;
+    setSelGesture({ rect: ps.sel.rect, floatId: null });
+  };
+
+  const onSelProxyTransform = () => {
+    const g = selGestureRef.current, proxy = selProxyRef.current;
+    if (!g || !proxy) return;
+    let id = g.floatId;
+    if (!id) {
+      try {
+        id = liftSelection(false)?.id ?? null;
+      } catch (err) {
+        useStore.getState().showToast(`Could not lift the selection: ${String(err)}`);
+      }
+      if (!id) return;
+      g.floatId = id; // the ref sees it on the next move; state catches up on render
+      setSelGesture({ ...g });
+    }
+    const node = stageRef.current?.findOne('#' + id);
+    if (!node) return;
+    node.setAttrs({ x: proxy.x(), y: proxy.y(), rotation: proxy.rotation(), scaleX: proxy.scaleX(), scaleY: proxy.scaleY() });
+  };
+
+  const onSelProxyTransformEnd = () => {
+    const g = selGestureRef.current, proxy = selProxyRef.current;
+    setSelGesture(null);
+    if (!g?.floatId || !proxy) return;
+    const s = useStore.getState();
+    const a = s.annotations.find((x) => x.id === g.floatId);
+    const node = stageRef.current?.findOne('#' + g.floatId);
+    if (!a) return;
+    const fx = Math.abs(proxy.scaleX()), fy = Math.abs(proxy.scaleY());
+    const next: Annotation = {
+      ...a, x: proxy.x(), y: proxy.y(), rotation: proxy.rotation(),
+      props: { ...a.props, w: (a.props.w ?? g.rect.w) * fx, h: (a.props.h ?? g.rect.h) * fy },
+    };
+    node?.setAttrs({ scaleX: a.scaleX, scaleY: a.scaleY });
+    // One undo step together with the lift.
+    s.commit((sn) => ({ ...sn, annotations: sn.annotations.map((x) => (x.id === a.id ? next : x)) }), `float:${a.id}`, true);
+  };
+
   const onTransformEnd = () => {
     const tr = trRef.current;
     if (!tr) return;
@@ -802,6 +857,11 @@ export function EditorStage() {
     </Group>
   ) : null;
   const floating = isSelectTool(tool) && pixelSel?.kind === 'float';
+  // Proxy box for the handles: the outline (not inverted ones) or, mid-drag, the box being stretched.
+  const selProxyRect = !isSelectTool(tool) ? null
+    : selGesture ? selGesture.rect
+    : outlineSel && !outlineSel.invert && !selDraft ? outlineSel.rect : null;
+  const pixelHandles = floating || !!selProxyRect;
 
   const onPointerTrack = (e: { clientX: number; clientY: number }) => {
     const r = wrapRef.current!.getBoundingClientRect();
@@ -821,6 +881,8 @@ export function EditorStage() {
     const px = previewPixels(doc);
     return selectionOverlay(wandSel, px.w, px.h);
   }, [wandSel, doc]);
+
+  const tr0IsProxy = () => trRef.current?.nodes()[0] === selProxyRef.current;
 
   const textEditStyleAnn = textEdit
     ? (annotations.find((a) => a.id === textEdit.a.id) ?? { ...textEdit.a, style: toolStyles[textEdit.a.type] })
@@ -865,6 +927,10 @@ export function EditorStage() {
                 />
               ))}
               {draft && <AnnotationNode a={draft} doc={doc} zoom={zoom} />}
+              {selProxyRect && (
+                <Rect ref={selProxyRef} id="sel-proxy" name="screen-only" x={selProxyRect.x} y={selProxyRect.y}
+                  width={selProxyRect.w} height={selProxyRect.h} listening={false} />
+              )}
               {wandSelImg && (
                 <KImage name="screen-only" image={wandSelImg} width={doc.naturalWidth} height={doc.naturalHeight} listening={false} />
               )}
@@ -896,11 +962,12 @@ export function EditorStage() {
           {selOverlay}
           <Transformer
             ref={trRef}
-            borderDash={floating ? [4, 3] : undefined}
-            rotateEnabled={floating || !regionSelected}
+            borderDash={pixelHandles ? [4, 3] : undefined}
+            borderEnabled={!selProxyRect || !!selGesture}
+            rotateEnabled={pixelHandles || !regionSelected}
             flipEnabled={false}
-            keepRatio={!floating && ratioLocked}
-            enabledAnchors={!floating && ratioLocked ? CORNER_ANCHORS : ALL_ANCHORS}
+            keepRatio={!pixelHandles && ratioLocked}
+            enabledAnchors={!pixelHandles && ratioLocked ? CORNER_ANCHORS : ALL_ANCHORS}
             ignoreStroke
             anchorSize={9}
             anchorCornerRadius={2}
@@ -908,7 +975,9 @@ export function EditorStage() {
             anchorStroke="#0a84ff"
             rotationSnaps={[0, 45, 90, 135, 180, 225, 270, 315]}
             boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 4 || Math.abs(newBox.height) < 4 ? oldBox : newBox)}
-            onTransformEnd={onTransformEnd}
+            onTransformStart={() => selProxyRef.current && tr0IsProxy() && onSelProxyTransformStart()}
+            onTransform={() => selProxyRef.current && tr0IsProxy() && onSelProxyTransform()}
+            onTransformEnd={() => (selProxyRef.current && tr0IsProxy() ? onSelProxyTransformEnd() : onTransformEnd())}
           />
           {cropDraft && (
             <Transformer
