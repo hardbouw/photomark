@@ -23,10 +23,16 @@ npm run tauri dev
 ```
 
 ```bash
-npm run tauri build
+npm run dmg
 ```
 
-The `.dmg` lands in `src-tauri/target/release/bundle/dmg/`. It is unsigned: on first launch, right-click the app → Open.
+Builds the release app and a drag-to-Applications `.dmg` in `src-tauri/target/release/bundle/dmg/`. It uses `hdiutil` directly, because Tauri's own DMG step scripts Finder and can time out. It finds Rust even when cargo isn't on PATH.
+
+```bash
+npm run install-app
+```
+
+Does the same, then installs the app into `/Applications` (quit PhotoMark first). The app is ad-hoc signed, not notarised: a copy downloaded from elsewhere needs right-click → Open on first launch.
 
 `npm run dev` runs the editor in a plain browser (no native menu, clipboard plugin or file dialogs) for quick UI work.
 
