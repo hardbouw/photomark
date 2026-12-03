@@ -40,6 +40,20 @@ npm run build:fedora
 
 Builds the Fedora x86_64 package in a Fedora container (needs Docker): the `.rpm` lands in `releases/fedora/` and is committed with the code. Install it on Fedora with `sudo dnf install ./PhotoMark-*.x86_64.rpm`. On Apple silicon the container is emulated, so the first build is slow; later builds reuse the cached toolchain and crates.
 
+### Android
+
+The Android app is the same editor with a phone layout (`src/ui/mobile/`): tool tabs at the bottom, an options sheet, two-finger pinch to zoom and pan, and Save to gallery (`Pictures/PhotoMark`) and Share instead of file dialogs and the clipboard. It needs Android 10 or newer.
+
+Building needs Android Studio's SDK and NDK, and Rust's Android targets (`rustup target add aarch64-linux-android armv7-linux-androideabi`):
+
+```bash
+NDK_HOME="$ANDROID_HOME/ndk/<version>" npx tauri android build --apk --target aarch64 --target armv7
+```
+
+The signed APK is written to `src-tauri/gen/android/app/build/outputs/apk/universal/release/`; released copies go in `releases/android/`. Signing reads `../android-signing/keystore.properties` (next to this repo, never committed), or the file named by `PHOTOMARK_KEYSTORE_PROPERTIES`. Keep a backup of that keystore: updates only install over an existing copy when they are signed with the same key.
+
+`npm run dev -- --open '/?mobile'` shows the phone layout in a browser.
+
 `npm run dev` runs the editor in a plain browser (no native menu, clipboard plugin or file dialogs) for quick UI work.
 
 ## Shortcuts

@@ -14,6 +14,7 @@ import { TextEditor } from './TextEditor';
 import { isTextEntry } from '../commands';
 import { blankMask, compositeRegion, hexToRgb, maskedPreview, previewPixels, primeMaskedPreview, selectionOverlay, stamp } from './transparency';
 import { wandClick } from './transparencyActions';
+import { isMobileLayout } from '../io/mobile';
 import type { AlphaMask } from '../doc/model';
 
 type Pt = { x: number; y: number };
@@ -116,6 +117,12 @@ export function EditorStage() {
   const selGestureRef = useRef(selGesture);
   selGestureRef.current = selGesture;
   const act = useRef<Interaction | null>(null);
+  /** Touch: time of the last finger press (the browser follows a tap with a compatibility mousedown). */
+  const lastTouch = useRef(0);
+  /** Touch: true from the second finger down until every finger is lifted. */
+  const pinching = useRef(false);
+  const cancelRef = useRef<() => void>(() => {});
+  const touchUI = useMemo(isMobileLayout, []);
 
   const stepNumbers = useStepNumbers(annotations);
   const place = contentPlacement(doc, transforms);
@@ -193,6 +200,77 @@ export function EditorStage() {
       el.removeEventListener('gesturechange', gChange);
     };
   }, []);
+
+  // ── touch: two fingers pinch-zoom and pan; a second finger cancels what the first started ──
+  useEffect(() => {
+    const el = wrapRef.current!;
+    const local = (e: { clientX: number; clientY: number }) => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const fingers = new Map<number, Pt>();
+    let start: { d: number; mid: Pt; zoom: number; pan: Pt } | null = null;
+    const pair = () => {
+      const [a, b] = Array.from(fingers.values());
+      return { d: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+    };
+    const down = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      fingers.set(e.pointerId, local(e));
+      if (fingers.size < 2) return;
+      e.stopPropagation(); // Konva never sees the second finger
+      if (!pinching.current) {
+        pinching.current = true;
+        cancelRef.current();
+      }
+      const s = useStore.getState();
+      start = { ...pair(), zoom: s.zoom, pan: { ...s.pan } };
+    };
+    const touchStart = (e: TouchEvent) => {
+      if (e.touches.length > 1) e.stopPropagation();
+    };
+    const move = (e: PointerEvent) => {
+      if (!fingers.has(e.pointerId)) return;
+      fingers.set(e.pointerId, local(e));
+      if (!start || fingers.size < 2) return;
+      const { d, mid } = pair();
+      const z = Math.min(32, Math.max(0.02, start.zoom * (d / start.d)));
+      const wx = (start.mid.x - start.pan.x) / start.zoom, wy = (start.mid.y - start.pan.y) / start.zoom;
+      useStore.getState().setView(z, { x: mid.x - wx * z, y: mid.y - wy * z });
+    };
+    const up = (e: PointerEvent) => {
+      if (!fingers.delete(e.pointerId)) return;
+      if (fingers.size < 2) start = null;
+      if (fingers.size === 0) pinching.current = false;
+      else if (fingers.size >= 2) {
+        const s = useStore.getState();
+        start = { ...pair(), zoom: s.zoom, pan: { ...s.pan } };
+      }
+    };
+    el.addEventListener('pointerdown', down, true);
+    el.addEventListener('touchstart', touchStart, true);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      el.removeEventListener('pointerdown', down, true);
+      el.removeEventListener('touchstart', touchStart, true);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, []);
+
+  cancelRef.current = () => {
+    act.current = null;
+    setDraft(null);
+    setMarquee(null);
+    setSelDraft(null);
+    setOverride(null);
+    setLiveMask(null);
+    stageRef.current?.find((n: Konva.Node) => n.isDragging()).forEach((n) => n.stopDrag());
+    trRef.current?.stopTransform();
+  };
 
   // ── coordinates ──────────────────────────────────────────────────
   const screenToDoc = useCallback(
@@ -310,9 +388,18 @@ export function EditorStage() {
     stageRef.current?.batchDraw();
   };
 
+  /** Finger presses arrive as pointer events; mouse and pen keep using mousedown. */
+  const onStagePointerDown = (e: Konva.KonvaEventObject<PointerEvent>) => {
+    if (e.evt.pointerType !== 'touch') return;
+    lastTouch.current = performance.now();
+    if (pinching.current) return;
+    onStageMouseDown(e);
+  };
+
   const onStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (textEdit) return; // blur of the textarea commits it
     const evt = e.evt;
+    if (evt.type === 'mousedown' && performance.now() - lastTouch.current < 1000) return; // emulated after a tap
     const p = pointerFromEvent(evt);
     const s = useStore.getState();
 
@@ -889,7 +976,7 @@ export function EditorStage() {
     : null;
 
   return (
-    <div className="canvas-wrap" ref={wrapRef} style={{ cursor }} onContextMenu={(e) => e.preventDefault()}
+    <div className="canvas-wrap" ref={wrapRef} style={{ cursor, touchAction: 'none' }} onContextMenu={(e) => e.preventDefault()}
       onMouseMove={onPointerTrack} onMouseLeave={() => {
         useStore.getState().setPointer(null);
         if (brushRef.current) brushRef.current.style.display = 'none';
@@ -903,7 +990,9 @@ export function EditorStage() {
         x={pan.x}
         y={pan.y}
         onMouseDown={onStageMouseDown}
+        onPointerDown={onStagePointerDown}
         onDblClick={onDblClick}
+        onDblTap={onDblClick as unknown as (e: Konva.KonvaEventObject<TouchEvent>) => void}
         onDragEnd={onDragEnd}
       >
         <Layer>
@@ -969,7 +1058,7 @@ export function EditorStage() {
             keepRatio={!pixelHandles && ratioLocked}
             enabledAnchors={!pixelHandles && ratioLocked ? CORNER_ANCHORS : ALL_ANCHORS}
             ignoreStroke
-            anchorSize={9}
+            anchorSize={touchUI ? 18 : 9}
             anchorCornerRadius={2}
             borderStroke="#0a84ff"
             anchorStroke="#0a84ff"
@@ -989,7 +1078,7 @@ export function EditorStage() {
               borderStroke="#fff"
               anchorStroke="#fff"
               anchorFill="#0a84ff"
-              anchorSize={11}
+              anchorSize={touchUI ? 22 : 11}
             />
           )}
           {endpointHandles}

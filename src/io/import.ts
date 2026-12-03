@@ -123,15 +123,17 @@ function baseName(path: string) {
 }
 
 export async function loadPath(path: string, skipConfirm = false) {
-  const ext = path.split('.').pop()?.toLowerCase() ?? '';
-  if (!IMAGE_EXTENSIONS.includes(ext)) {
+  // Android's picker returns content:// URIs, which carry no extension; the decoder sniffs the bytes.
+  const isUri = path.startsWith('content://');
+  const ext = isUri ? '' : path.split('.').pop()?.toLowerCase() ?? '';
+  if (!isUri && !IMAGE_EXTENSIONS.includes(ext)) {
     useStore.getState().showToast('That file is not a supported image.');
     return;
   }
   if (!skipConfirm && !(await confirmReplace())) return;
   try {
     const bytes = await readFile(path);
-    await loadBlob(new Blob([bytes], { type: MIME[ext] ?? '' }), baseName(path), path, true);
+    await loadBlob(new Blob([bytes], { type: MIME[ext] ?? '' }), isUri ? 'Image' : baseName(path), path, true);
   } catch (e) {
     useStore.getState().showToast(`Could not read the file: ${String(e)}`);
   }

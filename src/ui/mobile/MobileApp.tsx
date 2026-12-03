@@ -1,0 +1,313 @@
+import type React from 'react';
+import { useEffect, useState } from 'react';
+import { useStore } from '../../doc/store';
+import { EditorStage } from '../../canvas/EditorStage';
+import { run } from '../../commands';
+import { BRUSHES, PALETTE, SHAPES, STYLE_FIELDS, type ToolId, isSelectTool, styleKeyFor } from '../../tools/tools';
+import { Icon, brushIcon, shapeIcon } from '../icons';
+import { OptionsBar } from '../OptionsBar';
+import { setSlotColor, useColor1 } from '../Colors';
+import { EditColorsDialog } from '../Colors';
+import { NewImageDialog } from '../NewImageDialog';
+import { ExportDialog } from '../ExportDialog';
+import { ResizeDialog } from '../ResizeDialog';
+import { removeBackground } from '../../canvas/transparencyActions';
+import { loadExportSettings } from '../../io/export';
+import { pickImage, shareResult } from '../../io/mobile';
+import './mobile.css';
+
+const st = () => useStore.getState();
+
+const svg = (children: React.ReactNode) => (
+  <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
+);
+const M = {
+  menu: svg(<path d="M3 5.5h14M3 10h14M3 14.5h14" />),
+  share: svg(<><circle cx="5" cy="10" r="2.2" /><circle cx="15" cy="4.8" r="2.2" /><circle cx="15" cy="15.2" r="2.2" /><path d="m7 9 6-3M7 11l6 3" /></>),
+  photo: svg(<><rect x="2.5" y="3.5" width="15" height="13" rx="2" /><circle cx="7" cy="8" r="1.5" /><path d="m3 15 4.5-4.5 3 3 2-2 4.5 4" /></>),
+  camera: svg(<><path d="M3 6.5h3l1.5-2h5l1.5 2h3v9.5H3Z" /><circle cx="10" cy="11" r="3" /></>),
+  newFile: svg(<><path d="M5 2.5h6.5L15 6v11.5H5Z" /><path d="M10 8.5v6M7 11.5h6" /></>),
+  download: svg(<path d="M10 3v10m-4-4 4 4 4-4M4 17h12" />),
+  grid: svg(<path d="M3 3h14v14H3ZM3 7.7h14M3 12.3h14M7.7 3v14M12.3 3v14" />),
+  fit: svg(<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />),
+  close: svg(<path d="m5 5 10 10M15 5 5 15" />),
+};
+
+type TabId = 'draw' | 'shapes' | 'annotate' | 'select' | 'image';
+const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
+  { id: 'draw', label: 'Draw', icon: Icon.brush },
+  { id: 'shapes', label: 'Shapes', icon: Icon.shapes },
+  { id: 'annotate', label: 'Annotate', icon: Icon.callout },
+  { id: 'select', label: 'Select', icon: Icon.select },
+  { id: 'image', label: 'Image', icon: Icon.resize },
+];
+const TAB_TOOLS: Record<Exclude<TabId, 'image'>, ToolId[]> = {
+  draw: ['pen', 'pencil', 'highlighter', 'eraser', 'bucket', 'picker'],
+  shapes: ['line', 'rect', 'ellipse', 'shape'],
+  annotate: ['arrow', 'text', 'step', 'callout', 'blur', 'pixelate', 'redact'],
+  select: ['select', 'rect-select', 'free-select', 'crop', 'wand', 'mask-eraser'],
+};
+const TOOL_LABEL: Partial<Record<ToolId, string>> = {
+  pen: 'Brush', pencil: 'Pencil', highlighter: 'Marker', eraser: 'Eraser', bucket: 'Fill', picker: 'Pick colour',
+  line: 'Line', rect: 'Rectangle', ellipse: 'Oval', shape: 'Shape', arrow: 'Arrow', text: 'Text', step: 'Number',
+  callout: 'Callout', blur: 'Blur', pixelate: 'Pixelate', redact: 'Redact', select: 'Move objects',
+  'rect-select': 'Select area', 'free-select': 'Free select', crop: 'Crop', wand: 'Magic wand', 'mask-eraser': 'Erase to transparent',
+};
+const tabOf = (t: ToolId): TabId => (Object.keys(TAB_TOOLS) as (keyof typeof TAB_TOOLS)[]).find((k) => TAB_TOOLS[k].includes(t)) ?? 'draw';
+
+function toolIcon(t: ToolId, brush: string, shapeKind: Parameters<typeof shapeIcon>[0]): React.ReactNode {
+  switch (t) {
+    case 'pen': return brushIcon(brush as Parameters<typeof brushIcon>[0]);
+    case 'shape': return shapeIcon(shapeKind, 22);
+    case 'rect-select': return Icon.select;
+    case 'free-select': return Icon.freeSelect;
+    case 'mask-eraser': return Icon.maskEraser;
+    case 'select': return Icon.move;
+    default: return (Icon as Record<string, React.ReactNode>)[t] ?? Icon.pointer;
+  }
+}
+
+// ── top bar ───────────────────────────────────────────────────────
+function TopBar({ onMenu }: { onMenu: () => void }) {
+  const name = useStore((s) => s.doc?.name);
+  const dirty = useStore((s) => s.dirty);
+  const canUndo = useStore((s) => s.canUndo);
+  const canRedo = useStore((s) => s.canRedo);
+  return (
+    <header className="m-top">
+      <button className="m-icon" aria-label="Menu" onClick={onMenu}>{M.menu}</button>
+      <div className="m-title">{name ? <>{name}{dirty && <span className="m-dot" title="Unsaved changes" />}</> : 'PhotoMark'}</div>
+      {name && (
+        <>
+          <button className="m-icon" aria-label="Undo" disabled={!canUndo} onClick={() => run('undo')}>{Icon.undo}</button>
+          <button className="m-icon" aria-label="Redo" disabled={!canRedo} onClick={() => run('redo')}>{Icon.redo}</button>
+          <button className="m-icon" aria-label="Share" onClick={() => shareResult(loadExportSettings())}>{M.share}</button>
+        </>
+      )}
+    </header>
+  );
+}
+
+// ── side menu ─────────────────────────────────────────────────────
+function Drawer({ onClose }: { onClose: () => void }) {
+  const doc = useStore((s) => s.doc);
+  const grid = useStore((s) => s.showGrid);
+  const item = (icon: React.ReactNode, label: string, fn: () => void, disabled = false) => (
+    <button className="m-drawer-item" disabled={disabled} onClick={() => { onClose(); fn(); }}>{icon}<span>{label}</span></button>
+  );
+  return (
+    <div className="m-drawer-backdrop" onClick={onClose}>
+      <nav className="m-drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="m-drawer-head">PhotoMark</div>
+        {item(M.newFile, 'New blank image', () => run('new-image'))}
+        {item(M.photo, 'Open from gallery', () => pickImage(false))}
+        {item(M.camera, 'Take photo', () => pickImage(true))}
+        <div className="m-sep" />
+        {item(Icon.save, 'Save to gallery', () => run('save'), !doc)}
+        {item(M.download, 'Export as…', () => run('save-as'), !doc)}
+        {item(M.share, 'Share', () => shareResult(loadExportSettings()), !doc)}
+        <div className="m-sep" />
+        {item(M.fit, 'Fit to screen', () => run('zoom-fit'), !doc)}
+        {item(M.grid, grid ? 'Hide gridlines' : 'Show gridlines', () => run('toggle-grid'), !doc)}
+        {item(M.close, 'Close image', () => run('close-image'), !doc)}
+      </nav>
+    </div>
+  );
+}
+
+// ── options sheet: size, colours, then the desktop options bar ────
+function SizeRow() {
+  const target = useStore((s) => {
+    const sel = s.annotations.filter((a) => s.selection.includes(a.id));
+    if (sel.length) return sel.some((a) => STYLE_FIELDS[a.type].includes('strokeWidth')) ? sel[0].style.strokeWidth : null;
+    const key = styleKeyFor(s.tool);
+    return key && STYLE_FIELDS[key].includes('strokeWidth') ? s.toolStyles[key].strokeWidth : null;
+  });
+  if (target === null) return null;
+  return (
+    <label className="m-row">
+      <span className="m-row-label">Size</span>
+      <input type="range" min={1} max={60} value={target} onChange={(e) => st().setStyle({ strokeWidth: Number(e.target.value) })} />
+      <span className="m-row-val">{target} px</span>
+    </label>
+  );
+}
+
+function ColourRow() {
+  const c1 = useColor1();
+  const c2 = useStore((s) => s.bgColor);
+  const slot = useStore((s) => s.activeSlot);
+  const cur = (slot === 1 ? c1 : c2).toLowerCase();
+  return (
+    <div className="m-colours">
+      <div className="m-slots">
+        <button className={`m-slot ${slot === 1 ? 'on' : ''}`} aria-label="Colour 1" onClick={() => st().setActiveSlot(1)}>
+          <span style={{ background: c1 }} />
+        </button>
+        <button className={`m-slot ${slot === 2 ? 'on' : ''}`} aria-label="Colour 2 (background and fill)" onClick={() => st().setActiveSlot(2)}>
+          <span style={{ background: c2 }} />
+        </button>
+      </div>
+      <div className="m-swatches">
+        {PALETTE.map((c) => (
+          <button key={c} className={`m-swatch ${cur === c ? 'on' : ''}`} style={{ background: c }} aria-label={c}
+            onClick={() => setSlotColor(c)} />
+        ))}
+        <button className="m-swatch more" aria-label="More colours" onClick={() => run('edit-colors')}>{Icon.rainbow}</button>
+      </div>
+    </div>
+  );
+}
+
+function ToolExtras() {
+  const tool = useStore((s) => s.tool);
+  const brush = useStore((s) => s.brush);
+  const kind = useStore((s) => s.shapeKind);
+  if (tool === 'pen') {
+    return (
+      <div className="m-chips">
+        {BRUSHES.map((b) => (
+          <button key={b.id} className={`m-chip ${brush === b.id ? 'on' : ''}`} aria-label={b.label}
+            onClick={() => st().setPaintPrefs({ brush: b.id })}>{brushIcon(b.id)}</button>
+        ))}
+      </div>
+    );
+  }
+  if (tool === 'shape') {
+    return (
+      <div className="m-chips">
+        {SHAPES.map((sh) => (
+          <button key={sh.id} className={`m-chip ${kind === sh.id ? 'on' : ''}`} aria-label={sh.label}
+            onClick={() => st().setPaintPrefs({ shapeKind: sh.id })}>{shapeIcon(sh.id, 22)}</button>
+        ))}
+      </div>
+    );
+  }
+  return null;
+}
+
+function Sheet({ onClose }: { onClose: () => void }) {
+  const tool = useStore((s) => s.tool);
+  const usesColour = !['crop', 'rect-select', 'free-select', 'wand', 'mask-eraser', 'magnifier', 'blur', 'pixelate'].includes(tool);
+  return (
+    <div className="m-sheet">
+      <button className="m-grip" aria-label="Hide options" onClick={onClose}><span /></button>
+      <ToolExtras />
+      <SizeRow />
+      {usesColour && <ColourRow />}
+      <div className="m-ob"><OptionsBar /></div>
+    </div>
+  );
+}
+
+// ── tool tray and tabs ────────────────────────────────────────────
+function Tray({ tab, onToggleSheet }: { tab: TabId; onToggleSheet: () => void }) {
+  const tool = useStore((s) => s.tool);
+  const brush = useStore((s) => s.brush);
+  const kind = useStore((s) => s.shapeKind);
+  const c1 = useColor1();
+  if (tab === 'image') {
+    const act = (icon: React.ReactNode, label: string, fn: () => void) => (
+      <button className="m-tool labelled" onClick={fn}>{icon}<span>{label}</span></button>
+    );
+    return (
+      <div className="m-tray">
+        {act(Icon.rotateLeft, 'Left', () => run('rotate-left'))}
+        {act(Icon.rotateRight, 'Right', () => run('rotate-right'))}
+        {act(Icon.flipH, 'Flip', () => run('flip-h'))}
+        {act(Icon.flipV, 'Flip', () => run('flip-v'))}
+        {act(Icon.crop, 'Crop', () => run('crop'))}
+        {act(Icon.resize, 'Resize', () => run('resize'))}
+        {act(Icon.removeBg, 'Cut out', () => removeBackground())}
+      </div>
+    );
+  }
+  return (
+    <div className="m-tray">
+      {TAB_TOOLS[tab].map((t) => (
+        <button key={t} className={`m-tool ${tool === t ? 'on' : ''}`} aria-label={TOOL_LABEL[t]} aria-pressed={tool === t}
+          onClick={() => (tool === t ? onToggleSheet() : st().setTool(t))}>
+          {toolIcon(t, brush, kind)}
+        </button>
+      ))}
+      <div className="m-spacer" />
+      <button className="m-colour" aria-label="Colour and options" onClick={onToggleSheet}>
+        <span style={{ background: c1 }} />
+      </button>
+    </div>
+  );
+}
+
+function Tabs({ tab, onTab }: { tab: TabId; onTab: (t: TabId) => void }) {
+  return (
+    <nav className="m-tabs">
+      {TABS.map((t) => (
+        <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => onTab(t.id)}>
+          {t.icon}<span>{t.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function Empty() {
+  return (
+    <div className="m-empty">
+      <div className="m-empty-title">Edit a photo or screenshot</div>
+      <p>Mark it up, blur or cover private details, crop it, then save or share.</p>
+      <button className="m-big primary" onClick={() => pickImage(false)}>{M.photo}Open from gallery</button>
+      <button className="m-big" onClick={() => pickImage(true)}>{M.camera}Take photo</button>
+      <button className="m-big" onClick={() => run('new-image')}>{M.newFile}New blank image</button>
+    </div>
+  );
+}
+
+function Toast() {
+  const toast = useStore((s) => s.toast);
+  return toast ? <div className="m-toast">{toast}</div> : null;
+}
+
+export function MobileApp() {
+  const doc = useStore((s) => s.doc);
+  const dialog = useStore((s) => s.dialog);
+  const tool = useStore((s) => s.tool);
+  const hasSel = useStore((s) => s.selection.length > 0 || !!s.pixelSel || !!s.cropDraft);
+  const [menu, setMenu] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [tab, setTab] = useState<TabId>(() => tabOf(st().tool));
+
+  // Start on the brush the first time, since 'move objects' does nothing on an empty image.
+  useEffect(() => {
+    if (doc && st().tool === 'select' && !st().annotations.length) {
+      st().setTool('pen');
+      setTab('draw');
+    }
+  }, [doc]);
+
+  const onTab = (t: TabId) => {
+    setTab(t);
+    setSheet(false);
+    if (t !== 'image' && !TAB_TOOLS[t].includes(st().tool)) st().setTool(TAB_TOOLS[t][0]);
+  };
+  // Crop, selections and selected objects bring their own buttons (Apply, Done, Delete…).
+  const showSheet = sheet || (hasSel && (tool === 'crop' || isSelectTool(tool) || tool === 'select'));
+
+  return (
+    <div className="m-app">
+      <TopBar onMenu={() => setMenu(true)} />
+      <main className="m-canvas">
+        {doc ? <EditorStage /> : <Empty />}
+        <Toast />
+      </main>
+      {doc && showSheet && <Sheet onClose={() => setSheet(false)} />}
+      {doc && <Tray tab={tab} onToggleSheet={() => setSheet((v) => !v)} />}
+      {doc && <Tabs tab={tab} onTab={onTab} />}
+      {menu && <Drawer onClose={() => setMenu(false)} />}
+      {dialog === 'export' && doc && <ExportDialog />}
+      {dialog === 'resize' && doc && <ResizeDialog />}
+      {dialog === 'colors' && <EditColorsDialog />}
+      {dialog === 'new' && <NewImageDialog />}
+    </div>
+  );
+}

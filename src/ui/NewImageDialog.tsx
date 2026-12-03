@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useStore } from '../doc/store';
 import { confirmDiscard } from '../commands';
 import { loadBlob } from '../io/import';
+import { backdropProps } from './backdrop';
+import { isMobileLayout } from '../io/mobile';
 
 const SIZE_KEY = 'photomark.newSize.v1';
 
@@ -41,7 +43,7 @@ export function NewImageDialog() {
   };
   const presets: [string, number, number][] = [['1200 × 800', 1200, 800], ['1920 × 1080', 1920, 1080], ['1080 × 1080', 1080, 1080], ['A4 @150dpi', 1240, 1754]];
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div className="modal-backdrop" {...backdropProps(close)}>
       <div className="modal" role="dialog" aria-label="New image" onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') close();
@@ -54,7 +56,7 @@ export function NewImageDialog() {
           ))}
         </div>
         <div className="row inputs">
-          <label>Width (px)<input type="number" min={1} max={10000} value={w} autoFocus onChange={(e) => setW(Number(e.target.value))} /></label>
+          <label>Width (px)<input type="number" min={1} max={10000} value={w} autoFocus={!isMobileLayout()} onChange={(e) => setW(Number(e.target.value))} /></label>
           <span className="times">×</span>
           <label>Height (px)<input type="number" min={1} max={10000} value={h} onChange={(e) => setH(Number(e.target.value))} /></label>
         </div>

@@ -5,6 +5,7 @@ import type { AnnotationType } from '../doc/model';
 import { refreshFloatTransparency } from '../canvas/pixels';
 import { PALETTE, type StyleKey, saveToolStyles, styleKeyFor } from '../tools/tools';
 import { Icon } from './icons';
+import { backdropProps } from './backdrop';
 
 /** Tools that draw in Colour 1, as in Paint (the highlighter keeps its own colour, redact its cover colour). */
 const COLOUR1_KEYS: StyleKey[] = ['arrow', 'line', 'rect', 'ellipse', 'text', 'pen', 'pencil', 'step', 'callout', 'shape', 'bucket'];
@@ -194,7 +195,7 @@ export function EditColorsDialog() {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div className="modal-backdrop" {...backdropProps(close)}>
       <div className="modal edit-colors" role="dialog" aria-label="Edit colours"
         onKeyDown={(e) => {
           e.stopPropagation();

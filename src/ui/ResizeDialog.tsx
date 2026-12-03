@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { outputSize } from '../doc/model';
 import { useStore } from '../doc/store';
+import { backdropProps } from './backdrop';
 
 export function ResizeDialog() {
   const doc = useStore((s) => s.doc)!;
@@ -43,7 +44,7 @@ export function ResizeDialog() {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={close}>
+    <div className="modal-backdrop" {...backdropProps(close)}>
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Resize image</h2>
         <p className="muted">Current size: {base.w} × {base.h} px. Applied on export at full quality.</p>

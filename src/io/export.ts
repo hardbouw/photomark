@@ -6,6 +6,7 @@ import { useStore } from '../doc/store';
 import { refs } from '../canvas/geometry';
 import { prepareForOutput } from '../canvas/pixels';
 import { isTauri, nativeEncodeWebp, nativeWriteClipboardPng } from './native';
+import { isAndroid, saveToGallery } from './mobile';
 
 export type Format = 'png' | 'jpeg' | 'webp';
 export type ExportSettings = { format: Format; quality: number };
@@ -34,7 +35,7 @@ export function formatFromPath(path: string): Format | null {
 }
 
 /** Commits any open text edit and refuses while the crop tool is active. */
-async function prepare(): Promise<boolean> {
+export async function prepare(): Promise<boolean> {
   const active = document.activeElement;
   if (active instanceof HTMLTextAreaElement) {
     active.blur();
@@ -156,7 +157,7 @@ async function writeTo(path: string, settings: ExportSettings) {
     const bytes = await encode(settings);
     await writeFile(path, bytes);
     s.markSaved(path);
-    s.showToast(`Saved ${path.split('/').pop()}`);
+    s.showToast(path.startsWith('content://') ? 'Saved' : `Saved ${path.split('/').pop()}`);
   } catch (e) {
     s.showToast(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -164,6 +165,7 @@ async function writeTo(path: string, settings: ExportSettings) {
 
 /** Shows the save dialog, then writes. Format follows the chosen extension. */
 export async function exportWithDialog(settings: ExportSettings) {
+  if (isAndroid()) return saveToGallery(settings);
   if (!(await prepare())) return;
   saveExportSettings(settings);
   const name = defaultFileName(settings.format);
@@ -186,8 +188,10 @@ export async function exportWithDialog(settings: ExportSettings) {
     ],
   });
   if (!path) return;
-  const fmt = formatFromPath(path) ?? settings.format;
-  const finalPath = formatFromPath(path) ? path : `${path}.${extFor(fmt)}`;
+  // Android returns a content:// URI: the format is whatever was chosen, and the URI must not be altered.
+  const isUri = path.startsWith('content://');
+  const fmt = (!isUri && formatFromPath(path)) || settings.format;
+  const finalPath = isUri || formatFromPath(path) ? path : `${path}.${extFor(fmt)}`;
   await writeTo(finalPath, { ...settings, format: fmt });
 }
 
@@ -195,9 +199,10 @@ export async function exportWithDialog(settings: ExportSettings) {
 export async function quickSave() {
   const s = useStore.getState();
   if (!s.doc) return;
+  if (isAndroid()) return saveToGallery(loadExportSettings());
   if (s.savePath && isTauri()) {
     if (!(await prepare())) return;
-    const fmt = formatFromPath(s.savePath) ?? 'png';
+    const fmt = formatFromPath(s.savePath) ?? loadExportSettings().format;
     await writeTo(s.savePath, { ...loadExportSettings(), format: fmt });
   } else {
     s.setDialog('export');

@@ -1,24 +1,51 @@
+use tauri::AppHandle;
 use tauri::ipc::{InvokeBody, Request, Response};
+#[cfg(desktop)]
 use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Emitter, Wry};
+#[cfg(desktop)]
+use tauri::{Emitter, Wry};
+#[cfg(desktop)]
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-fn raw_body<'a>(request: &'a Request<'_>) -> Result<&'a [u8], String> {
+/// Bytes sent with `invoke(cmd, uint8array)`. Desktop delivers them raw; Android's IPC sends JSON
+/// (an array of numbers), so both are accepted.
+fn raw_body<'a>(request: &'a Request<'_>) -> Result<std::borrow::Cow<'a, [u8]>, String> {
     match request.body() {
-        InvokeBody::Raw(bytes) => Ok(bytes),
-        _ => Err("expected raw bytes".into()),
+        InvokeBody::Raw(bytes) => Ok(std::borrow::Cow::Borrowed(bytes)),
+        InvokeBody::Json(serde_json::Value::Array(items)) => items
+            .iter()
+            .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
+            .collect::<Option<Vec<u8>>>()
+            .map(std::borrow::Cow::Owned)
+            .ok_or_else(|| "expected bytes".into()),
+        _ => Err("expected bytes".into()),
     }
 }
 
 /// Writes PNG bytes to the system clipboard as an image.
+#[cfg(desktop)]
 #[tauri::command]
 async fn clipboard_write_png(app: AppHandle, request: Request<'_>) -> Result<(), String> {
     let bytes = raw_body(&request)?;
-    let img = tauri::image::Image::from_bytes(bytes).map_err(|e| e.to_string())?;
+    let img = tauri::image::Image::from_bytes(&bytes).map_err(|e| e.to_string())?;
     app.clipboard().write_image(&img).map_err(|e| e.to_string())
 }
 
+/// Image clipboard is not available to the clipboard plugin on mobile.
+#[cfg(mobile)]
+#[tauri::command]
+async fn clipboard_write_png(_app: AppHandle, _request: Request<'_>) -> Result<(), String> {
+    Err("Copying images is not supported on this device".into())
+}
+
 /// Reads an image from the clipboard. Returns [width u32 LE][height u32 LE][RGBA bytes].
+#[cfg(mobile)]
+#[tauri::command]
+async fn clipboard_read_image(_app: AppHandle) -> Result<Response, String> {
+    Err("Pasting images is not supported on this device".into())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 async fn clipboard_read_image(app: AppHandle) -> Result<Response, String> {
     let img = app.clipboard().read_image().map_err(|e| e.to_string())?;
@@ -33,17 +60,56 @@ async fn clipboard_read_image(app: AppHandle) -> Result<Response, String> {
 #[tauri::command]
 async fn encode_webp(request: Request<'_>) -> Result<Response, String> {
     let bytes = raw_body(&request)?;
-    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
         .map_err(|e| e.to_string())?
         .to_rgba8();
     let mut out = Vec::new();
     image::codecs::webp::WebPEncoder::new_lossless(&mut out)
-        .encode(img.as_raw(), img.width(), img.height(), image::ExtendedColorType::Rgba8)
+        .encode(
+            img.as_raw(),
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgba8,
+        )
         .map_err(|e| e.to_string())?;
     Ok(Response::new(out))
 }
 
-fn item(app: &AppHandle, id: &str, text: &str, accel: Option<&str>) -> tauri::Result<MenuItem<Wry>> {
+/// Writes base64 `data` to <app cache>/shared/<name> and returns the path. Android's gallery
+/// and share bridge (PhotoMarkBridge.kt) read the file from there.
+#[tauri::command]
+async fn write_cache_file(app: AppHandle, name: String, data: String) -> Result<String, String> {
+    use base64::Engine;
+    use tauri::Manager;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|e| e.to_string())?;
+    // Keep only a plain file name.
+    let name: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .collect();
+    if name.is_empty() || name.starts_with('.') {
+        return Err("invalid file name".into());
+    }
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("shared");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[cfg(desktop)]
+fn item(
+    app: &AppHandle,
+    id: &str,
+    text: &str,
+    accel: Option<&str>,
+) -> tauri::Result<MenuItem<Wry>> {
     let mut b = MenuItemBuilder::with_id(id, text);
     if let Some(a) = accel {
         b = b.accelerator(a);
@@ -51,6 +117,7 @@ fn item(app: &AppHandle, id: &str, text: &str, accel: Option<&str>) -> tauri::Re
     b.build(app)
 }
 
+#[cfg(desktop)]
 fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
     let app_menu = SubmenuBuilder::new(app, "PhotoMark")
         .about(None)
@@ -65,15 +132,40 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
         .build()?;
 
     let file = SubmenuBuilder::new(app, "File")
-        .item(&item(app, "new-image", "New Blank Image…", Some("CmdOrCtrl+N"))?)
+        .item(&item(
+            app,
+            "new-image",
+            "New Blank Image…",
+            Some("CmdOrCtrl+N"),
+        )?)
         .item(&item(app, "open", "Open…", Some("CmdOrCtrl+O"))?)
-        .item(&item(app, "paste-image", "New from Clipboard", Some("CmdOrCtrl+Alt+V"))?)
+        .item(&item(
+            app,
+            "paste-image",
+            "New from Clipboard",
+            Some("CmdOrCtrl+Alt+V"),
+        )?)
         .separator()
         .item(&item(app, "save", "Save", Some("CmdOrCtrl+S"))?)
-        .item(&item(app, "save-as", "Save As…", Some("CmdOrCtrl+Shift+S"))?)
-        .item(&item(app, "copy-result", "Copy Result", Some("CmdOrCtrl+Shift+C"))?)
+        .item(&item(
+            app,
+            "save-as",
+            "Save As…",
+            Some("CmdOrCtrl+Shift+S"),
+        )?)
+        .item(&item(
+            app,
+            "copy-result",
+            "Copy Result",
+            Some("CmdOrCtrl+Shift+C"),
+        )?)
         .separator()
-        .item(&item(app, "close-image", "Close Image", Some("CmdOrCtrl+W"))?)
+        .item(&item(
+            app,
+            "close-image",
+            "Close Image",
+            Some("CmdOrCtrl+W"),
+        )?)
         .build()?;
 
     let edit = SubmenuBuilder::new(app, "Edit")
@@ -84,33 +176,83 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
         .copy()
         .paste()
         .item(&item(app, "select-all", "Select All", Some("CmdOrCtrl+A"))?)
-        .item(&item(app, "invert-selection", "Invert Selection", Some("CmdOrCtrl+Shift+I"))?)
+        .item(&item(
+            app,
+            "invert-selection",
+            "Invert Selection",
+            Some("CmdOrCtrl+Shift+I"),
+        )?)
         .item(&item(app, "deselect", "Deselect", None)?)
         .separator()
         .item(&item(app, "duplicate", "Duplicate", Some("CmdOrCtrl+D"))?)
         .item(&item(app, "delete", "Delete", None)?)
         .separator()
-        .item(&item(app, "bring-forward", "Bring Forward", Some("CmdOrCtrl+]"))?)
-        .item(&item(app, "send-backward", "Send Backward", Some("CmdOrCtrl+["))?)
+        .item(&item(
+            app,
+            "bring-forward",
+            "Bring Forward",
+            Some("CmdOrCtrl+]"),
+        )?)
+        .item(&item(
+            app,
+            "send-backward",
+            "Send Backward",
+            Some("CmdOrCtrl+["),
+        )?)
         .build()?;
 
     let image = SubmenuBuilder::new(app, "Image")
         .item(&item(app, "crop", "Crop", None)?)
-        .item(&item(app, "crop-selection", "Crop to Selection", Some("CmdOrCtrl+Shift+X"))?)
-        .item(&item(app, "resize", "Resize Image…", Some("CmdOrCtrl+Alt+I"))?)
+        .item(&item(
+            app,
+            "crop-selection",
+            "Crop to Selection",
+            Some("CmdOrCtrl+Shift+X"),
+        )?)
+        .item(&item(
+            app,
+            "resize",
+            "Resize Image…",
+            Some("CmdOrCtrl+Alt+I"),
+        )?)
         .separator()
-        .item(&item(app, "rotate-left", "Rotate Left", Some("CmdOrCtrl+Alt+L"))?)
-        .item(&item(app, "rotate-right", "Rotate Right", Some("CmdOrCtrl+Alt+R"))?)
+        .item(&item(
+            app,
+            "rotate-left",
+            "Rotate Left",
+            Some("CmdOrCtrl+Alt+L"),
+        )?)
+        .item(&item(
+            app,
+            "rotate-right",
+            "Rotate Right",
+            Some("CmdOrCtrl+Alt+R"),
+        )?)
         .item(&item(app, "rotate-180", "Rotate 180°", None)?)
         .item(&item(app, "flip-h", "Flip Horizontal", None)?)
         .item(&item(app, "flip-v", "Flip Vertical", None)?)
         .separator()
-        .item(&item(app, "remove-background", "Remove Background", Some("CmdOrCtrl+Shift+B"))?)
-        .item(&item(app, "clear-transparency", "Clear Transparency", None)?)
+        .item(&item(
+            app,
+            "remove-background",
+            "Remove Background",
+            Some("CmdOrCtrl+Shift+B"),
+        )?)
+        .item(&item(
+            app,
+            "clear-transparency",
+            "Clear Transparency",
+            None,
+        )?)
         .build()?;
 
     let view = SubmenuBuilder::new(app, "View")
-        .item(&item(app, "zoom-fit", "Fit to Window", Some("CmdOrCtrl+0"))?)
+        .item(&item(
+            app,
+            "zoom-fit",
+            "Fit to Window",
+            Some("CmdOrCtrl+0"),
+        )?)
         .item(&item(app, "zoom-100", "Actual Size", Some("CmdOrCtrl+1"))?)
         .item(&item(app, "zoom-in", "Zoom In", Some("CmdOrCtrl+="))?)
         .item(&item(app, "zoom-out", "Zoom Out", Some("CmdOrCtrl+-"))?)
@@ -138,14 +280,19 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             clipboard_write_png,
             clipboard_read_image,
-            encode_webp
+            encode_webp,
+            write_cache_file
         ])
         .setup(|app| {
-            let menu = build_menu(app.handle())?;
-            app.set_menu(menu)?;
-            app.on_menu_event(|app, event| {
-                let _ = app.emit("menu", event.id().0.clone());
-            });
+            #[cfg(desktop)]
+            {
+                let menu = build_menu(app.handle())?;
+                app.set_menu(menu)?;
+                app.on_menu_event(|app, event| {
+                    let _ = app.emit("menu", event.id().0.clone());
+                });
+            }
+            let _ = app;
             Ok(())
         })
         .run(tauri::generate_context!())

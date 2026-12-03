@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { outputSize } from '../doc/model';
 import { useStore } from '../doc/store';
 import { type Format, exportWithDialog, loadExportSettings } from '../io/export';
+import { backdropProps } from './backdrop';
 
 export function ExportDialog() {
   const doc = useStore((s) => s.doc)!;
@@ -26,7 +27,7 @@ export function ExportDialog() {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={close}>
+    <div className="modal-backdrop" {...backdropProps(close)}>
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Export image</h2>
         <div className="field">
