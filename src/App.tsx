@@ -4,13 +4,16 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { useStore } from './doc/store';
 import { EditorStage } from './canvas/EditorStage';
-import { Toolbar } from './ui/Toolbar';
-import { StylePanel } from './ui/StylePanel';
+import { Ribbon, TopBar } from './ui/Ribbon';
+import { OptionsBar } from './ui/OptionsBar';
 import { StatusBar } from './ui/StatusBar';
+import { Rulers } from './ui/Rulers';
+import { EditColorsDialog } from './ui/Colors';
+import { NewImageDialog } from './ui/NewImageDialog';
 import { EmptyState } from './ui/EmptyState';
 import { ExportDialog } from './ui/ExportDialog';
 import { ResizeDialog } from './ui/ResizeDialog';
-import { type CommandId, confirmDiscard, handleKeyDown, run } from './commands';
+import { type CommandId, confirmDiscard, handleKeyDown, isTextEntry, run } from './commands';
 import { handlePasteEvent, loadBlob, loadPath } from './io/import';
 import { isTauri } from './io/native';
 import './App.css';
@@ -33,20 +36,32 @@ export default function App() {
   const dialog = useStore((s) => s.dialog);
   const name = useStore((s) => s.doc?.name);
   const dirty = useStore((s) => s.dirty);
+  const showRulers = useStore((s) => s.showRulers);
+  const showStatus = useStore((s) => s.showStatus);
   const [dragging, setDragging] = useState(false);
 
   // Paste (⌘V) and keyboard shortcuts
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      const el = document.activeElement;
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
+      if (isTextEntry()) return;
       e.preventDefault();
       handlePasteEvent(e);
     };
+    // Copy/Cut from the native Edit menu arrive as DOM events.
+    const onCopyCut = (e: ClipboardEvent) => {
+      if (isTextEntry()) return;
+      if (!useStore.getState().pixelSel) return;
+      e.preventDefault();
+      run(e.type === 'cut' ? 'cut' : 'copy');
+    };
     window.addEventListener('paste', onPaste);
+    window.addEventListener('copy', onCopyCut);
+    window.addEventListener('cut', onCopyCut);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('paste', onPaste);
+      window.removeEventListener('copy', onCopyCut);
+      window.removeEventListener('cut', onCopyCut);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
@@ -111,15 +126,21 @@ export default function App() {
 
   return (
     <div className="app">
-      <Toolbar />
+      <TopBar />
+      <Ribbon />
       <div className="main">
-        {doc ? <EditorStage /> : <EmptyState dragging={dragging} />}
-        <StylePanel />
+        <div className={`canvas-area ${doc && showRulers ? 'with-rulers' : ''}`}>
+          {doc && showRulers && <Rulers />}
+          {doc ? <EditorStage /> : <EmptyState dragging={dragging} />}
+        </div>
+        <OptionsBar />
         {doc && dragging && <div className="drop-overlay">Drop to open</div>}
       </div>
-      <StatusBar />
+      {showStatus && <StatusBar />}
       {dialog === 'export' && doc && <ExportDialog />}
       {dialog === 'resize' && doc && <ResizeDialog />}
+      {dialog === 'colors' && <EditColorsDialog />}
+      {dialog === 'new' && <NewImageDialog />}
     </div>
   );
 }

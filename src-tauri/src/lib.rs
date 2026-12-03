@@ -65,6 +65,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
         .build()?;
 
     let file = SubmenuBuilder::new(app, "File")
+        .item(&item(app, "new-image", "New Blank Image…", Some("CmdOrCtrl+N"))?)
         .item(&item(app, "open", "Open…", Some("CmdOrCtrl+O"))?)
         .item(&item(app, "paste-image", "New from Clipboard", Some("CmdOrCtrl+Alt+V"))?)
         .separator()
@@ -82,7 +83,9 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
         .cut()
         .copy()
         .paste()
-        .select_all()
+        .item(&item(app, "select-all", "Select All", Some("CmdOrCtrl+A"))?)
+        .item(&item(app, "invert-selection", "Invert Selection", Some("CmdOrCtrl+Shift+I"))?)
+        .item(&item(app, "deselect", "Deselect", None)?)
         .separator()
         .item(&item(app, "duplicate", "Duplicate", Some("CmdOrCtrl+D"))?)
         .item(&item(app, "delete", "Delete", None)?)
@@ -93,12 +96,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
 
     let image = SubmenuBuilder::new(app, "Image")
         .item(&item(app, "crop", "Crop", None)?)
+        .item(&item(app, "crop-selection", "Crop to Selection", Some("CmdOrCtrl+Shift+X"))?)
         .item(&item(app, "resize", "Resize Image…", Some("CmdOrCtrl+Alt+I"))?)
         .separator()
         .item(&item(app, "rotate-left", "Rotate Left", Some("CmdOrCtrl+Alt+L"))?)
         .item(&item(app, "rotate-right", "Rotate Right", Some("CmdOrCtrl+Alt+R"))?)
+        .item(&item(app, "rotate-180", "Rotate 180°", None)?)
         .item(&item(app, "flip-h", "Flip Horizontal", None)?)
         .item(&item(app, "flip-v", "Flip Vertical", None)?)
+        .separator()
+        .item(&item(app, "remove-background", "Remove Background", Some("CmdOrCtrl+Shift+B"))?)
+        .item(&item(app, "clear-transparency", "Clear Transparency", None)?)
         .build()?;
 
     let view = SubmenuBuilder::new(app, "View")
@@ -106,6 +114,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
         .item(&item(app, "zoom-100", "Actual Size", Some("CmdOrCtrl+1"))?)
         .item(&item(app, "zoom-in", "Zoom In", Some("CmdOrCtrl+="))?)
         .item(&item(app, "zoom-out", "Zoom Out", Some("CmdOrCtrl+-"))?)
+        .separator()
+        .item(&item(app, "toggle-rulers", "Rulers", Some("CmdOrCtrl+R"))?)
+        .item(&item(app, "toggle-grid", "Gridlines", Some("CmdOrCtrl+G"))?)
+        .item(&item(app, "toggle-status", "Status Bar", None)?)
         .separator()
         .fullscreen()
         .build()?;

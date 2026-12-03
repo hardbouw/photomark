@@ -12,7 +12,18 @@ export type Transforms = {
 
 export type AnnotationType =
   | 'arrow' | 'line' | 'rect' | 'ellipse' | 'text' | 'pen' | 'highlighter'
-  | 'step' | 'callout' | 'blur' | 'pixelate' | 'redact';
+  | 'step' | 'callout' | 'blur' | 'pixelate' | 'redact'
+  | 'patch' // bitmap: a lifted/pasted selection or a bucket fill
+  | 'area' // solid polygon left behind by deleting or moving a selection
+  | 'eraser' // freehand stroke in the background colour
+  | 'shape'; // Paint's shapes gallery: props.shape picks the outline
+
+export type ShapeKind =
+  | 'triangle' | 'right-triangle' | 'diamond' | 'pentagon' | 'hexagon'
+  | 'arrow-right' | 'arrow-left' | 'arrow-up' | 'arrow-down'
+  | 'star4' | 'star5' | 'star6' | 'heart' | 'lightning' | 'cloud';
+
+export type BrushKind = 'brush' | 'calligraphy' | 'calligraphy2' | 'airbrush' | 'crayon' | 'pencil';
 
 export const REGION_TYPES: AnnotationType[] = ['blur', 'pixelate', 'redact'];
 export const isRegion = (t: AnnotationType) => REGION_TYPES.includes(t);
@@ -28,6 +39,12 @@ export type Style = {
   cornerRadius: number; // nominal
   blurStrength: number; // nominal
   pixelSize: number; // nominal
+  tolerance: number; // bucket fill, 0–100
+  bold: boolean; // text
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  align: 'left' | 'center' | 'right';
 };
 
 /** Geometry is local to the annotation's (x, y, rotation, scale) frame, in original px. */
@@ -39,6 +56,17 @@ export type AnnotationProps = {
   seq?: number; // step: creation order, used for numbering
   tx?: number; // callout tail tip
   ty?: number;
+  img?: HTMLCanvasElement; // patch: pixels at original-px scale (immutable, shared between snapshots)
+  invert?: boolean; // area: fill the w×h box except the polygon in points
+  shape?: ShapeKind; // shape
+  brush?: BrushKind; // pen: stroke style (absent = round brush)
+};
+
+/** A pixel selection outline in original px (not yet lifted off the canvas). */
+export type SelShape = {
+  rect: Rect; // bounding box of path (or the rectangle itself)
+  path: number[] | null; // free-form polygon, absolute original px
+  invert: boolean; // selects the canvas minus the shape
 };
 
 export type Annotation = {
@@ -64,7 +92,25 @@ export type Doc = {
   path: string | null;
 };
 
-export type Snapshot = { transforms: Transforms; annotations: Annotation[] };
+/**
+ * Transparency mask (Image Preparer-style background removal), at preview resolution.
+ * Immutable: every edit makes a new object, so undo snapshots can share it.
+ */
+export type AlphaMask = {
+  w: number;
+  h: number;
+  data: Uint8ClampedArray; // 0 = transparent … 255 = opaque
+  bg: string; // colour being removed (also used to clean colour spill from soft edges)
+  tolerance: number; // 1–160
+  feather: number; // 0–24 preview px
+};
+
+export type Snapshot = {
+  transforms: Transforms;
+  annotations: Annotation[];
+  mask: AlphaMask | null;
+  matte: string | null; // solid colour under transparent areas on export (null = keep transparent)
+};
 
 export const emptyTransforms = (): Transforms => ({
   crop: null,

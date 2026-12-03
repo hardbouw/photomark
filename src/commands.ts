@@ -6,19 +6,33 @@ import { openDialog, pasteFromClipboard } from './io/import';
 import { copyResult, quickSave } from './io/export';
 import { isTauri } from './io/native';
 import { TOOLS } from './tools/tools';
+import {
+  copySelection, cropToSelection, cutSelection, deleteSelection, dropSelection, invertSelection,
+  moveSelectionBy, pasteIntoImage, selectAllPixels, transformSelection,
+} from './canvas/pixels';
+import { clearTransparency, removeBackground, wandDelete } from './canvas/transparencyActions';
 
 export type CommandId =
   | 'open' | 'paste-image' | 'save' | 'save-as' | 'copy-result' | 'close-image' | 'quit'
   | 'undo' | 'redo' | 'duplicate' | 'delete' | 'bring-forward' | 'send-backward' | 'select-all'
+  | 'cut' | 'copy' | 'paste' | 'invert-selection' | 'deselect' | 'crop-selection'
   | 'crop' | 'resize' | 'rotate-left' | 'rotate-right' | 'flip-h' | 'flip-v'
-  | 'zoom-fit' | 'zoom-100' | 'zoom-in' | 'zoom-out';
+  | 'zoom-fit' | 'zoom-100' | 'zoom-in' | 'zoom-out'
+  | 'new-image' | 'rotate-180' | 'toggle-grid' | 'toggle-rulers' | 'toggle-status' | 'fullscreen' | 'edit-colors'
+  | 'remove-background' | 'clear-transparency';
 
 const st = () => useStore.getState();
 
-const isTyping = () => {
-  const el = document.activeElement;
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-};
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file']);
+
+/** True while keyboard input belongs to a text field (not a checkbox, slider or colour well). */
+export function isTextEntry(el: Element | null = document.activeElement): boolean {
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(el.type);
+  return !!(el as HTMLElement | null)?.isContentEditable;
+}
+
+const isTyping = () => isTextEntry();
 
 export async function confirmDiscard(action: string): Promise<boolean> {
   if (!st().dirty) return true;
@@ -27,9 +41,14 @@ export async function confirmDiscard(action: string): Promise<boolean> {
   return window.confirm(msg);
 }
 
-function rotate(delta: 90 | -90) {
+function rotate(delta: 90 | -90 | 180) {
   const s = st();
   if (!s.doc) return;
+  if (s.pixelSel) {
+    transformSelection(delta === -90 ? 'rotate-left' : 'rotate-right');
+    if (delta === 180) transformSelection('rotate-right');
+    return;
+  }
   s.commit((sn) => {
     const t = sn.transforms;
     const rotation = (((t.rotation + delta) % 360) + 360) % 360 as Rotation;
@@ -43,6 +62,7 @@ function rotate(delta: 90 | -90) {
 function flip(axis: 'h' | 'v') {
   const s = st();
   if (!s.doc) return;
+  if (s.pixelSel) return transformSelection(axis === 'h' ? 'flip-h' : 'flip-v');
   s.commit((sn) => {
     const t = sn.transforms;
     const rotation = ((360 - t.rotation) % 360) as Rotation;
@@ -75,28 +95,36 @@ function duplicate() {
   const d = 16 * s.doc.unit;
   const copies: Annotation[] = s.annotations
     .filter((a) => s.selection.includes(a.id))
-    .map((a) => ({
-      ...structuredClone(a),
-      id: newId(),
-      x: a.x + d,
-      y: a.y + d,
-      props: a.type === 'step' ? { ...a.props, seq: s.nextStepSeq() } : structuredClone(a.props),
-    }));
+    .map((a) => {
+      const { img, ...rest } = a.props; // canvases can't be cloned; they are immutable, so share them
+      const props = { ...structuredClone(rest), img };
+      return {
+        ...a,
+        style: { ...a.style },
+        id: newId(),
+        x: a.x + d,
+        y: a.y + d,
+        props: a.type === 'step' ? { ...props, seq: s.nextStepSeq() } : props,
+      };
+    });
   s.commit((sn) => ({ ...sn, annotations: [...sn.annotations, ...copies] }));
   s.setSelection(copies.map((c) => c.id));
 }
 
 export function nudge(dx: number, dy: number) {
   const s = st();
-  if (!s.doc || !s.selection.length) return;
+  if (!s.doc || (!s.selection.length && !s.pixelSel)) return;
   // Step is in output px. Content = R(θ)·S(f), so the doc-space step is S(f)·R(-θ)·step.
   const t = s.transforms;
   const rad = (-t.rotation * Math.PI) / 180;
   const fx = t.flipH ? -1 : 1, fy = t.flipV ? -1 : 1;
-  const sx = Math.cos(rad) * dx - Math.sin(rad) * dy;
-  const sy = Math.sin(rad) * dx + Math.cos(rad) * dy;
-  s.updateAnnotations(s.selection, (a) => ({ ...a, x: a.x + sx * fx, y: a.y + sy * fy }));
+  const sx = (Math.cos(rad) * dx - Math.sin(rad) * dy) * fx;
+  const sy = (Math.sin(rad) * dx + Math.cos(rad) * dy) * fy;
+  if (s.pixelSel) return moveSelectionBy(sx, sy);
+  s.updateAnnotations(s.selection, (a) => ({ ...a, x: a.x + sx, y: a.y + sy }));
 }
+
+const activeTyping = isTyping;
 
 export async function run(cmd: CommandId) {
   const s = st();
@@ -128,19 +156,41 @@ export async function run(cmd: CommandId) {
       return s.redo();
     case 'select-all':
       if (isTyping()) return document.execCommand('selectAll');
-      useStore.setState({ tool: 'select', cropDraft: null });
-      return s.setSelection(s.annotations.map((a) => a.id));
+      if (!s.doc) return;
+      if (s.tool === 'select') return s.setSelection(s.annotations.map((a) => a.id));
+      return selectAllPixels();
+    case 'invert-selection':
+      return s.doc && invertSelection();
+    case 'deselect':
+      dropSelection();
+      return s.setSelection([]);
+    case 'cut':
+      if (activeTyping()) return document.execCommand('cut');
+      return s.pixelSel ? cutSelection() : undefined;
+    case 'copy':
+      if (activeTyping()) return document.execCommand('copy');
+      return s.pixelSel ? copySelection() : undefined;
+    case 'paste':
+      return s.doc ? pasteIntoImage() : pasteFromClipboard();
+    case 'crop-selection':
+      return s.pixelSel ? cropToSelection() : s.showToast('Select an area first (S or F).');
     case 'duplicate':
       return duplicate();
+    case 'remove-background':
+      return s.doc && removeBackground();
+    case 'clear-transparency':
+      return clearTransparency();
     case 'delete':
       if (isTyping()) return;
+      if (s.pixelSel) return deleteSelection();
+      if (s.wandSel) return wandDelete();
       return s.removeAnnotations(s.selection);
     case 'bring-forward':
       return reorder(1);
     case 'send-backward':
       return reorder(-1);
     case 'crop':
-      return s.setTool('crop');
+      return s.pixelSel ? cropToSelection() : s.setTool('crop');
     case 'resize':
       return s.doc && s.setDialog('resize');
     case 'rotate-left':
@@ -159,6 +209,24 @@ export async function run(cmd: CommandId) {
       return s.zoomAt(s.zoom * 1.25);
     case 'zoom-out':
       return s.zoomAt(s.zoom / 1.25);
+    case 'rotate-180':
+      return rotate(180);
+    case 'new-image':
+      return s.setDialog('new');
+    case 'edit-colors':
+      return s.setDialog('colors');
+    case 'toggle-grid':
+      return s.setPaintPrefs({ showGrid: !s.showGrid });
+    case 'toggle-rulers':
+      return s.setPaintPrefs({ showRulers: !s.showRulers });
+    case 'toggle-status':
+      return s.setPaintPrefs({ showStatus: !s.showStatus });
+    case 'fullscreen':
+      if (isTauri()) {
+        const w = getCurrentWindow();
+        return w.setFullscreen(!(await w.isFullscreen()));
+      }
+      return document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   }
 }
 
@@ -169,13 +237,35 @@ export function handleKeyDown(e: KeyboardEvent) {
   const mod = e.metaKey || e.ctrlKey;
 
   if (mod) {
-    if (isTauri()) return; // the native menu owns ⌘ shortcuts
     const k = e.key.toLowerCase();
+    // ⌘C / ⌘X on a pixel selection. (When the native menu's Copy/Cut handles the key instead,
+    // the DOM copy/cut event is caught in App.tsx.)
+    if ((k === 'c' || k === 'x') && !e.shiftKey && !e.altKey && s.pixelSel) {
+      e.preventDefault();
+      run(k === 'c' ? 'copy' : 'cut');
+      return;
+    }
+    if (isTauri()) return; // the native menu owns ⌘ shortcuts
+    if (k === 'i' && e.shiftKey) {
+      e.preventDefault();
+      run('invert-selection');
+      return;
+    }
+    if (k === 'x' && e.shiftKey) {
+      e.preventDefault();
+      run('crop-selection');
+      return;
+    }
     const map: Record<string, CommandId> = {
       o: 'open', s: e.shiftKey ? 'save-as' : 'save', z: e.shiftKey ? 'redo' : 'undo', d: 'duplicate',
       ']': 'bring-forward', '[': 'send-backward', '0': 'zoom-fit', '1': 'zoom-100', '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out',
-      a: 'select-all',
+      a: 'select-all', n: 'new-image', g: 'toggle-grid', r: 'toggle-rulers',
     };
+    if (k === 'b' && e.shiftKey) {
+      e.preventDefault();
+      run('remove-background');
+      return;
+    }
     if (k === 'c' && e.shiftKey) {
       e.preventDefault();
       run('copy-result');
@@ -192,6 +282,8 @@ export function handleKeyDown(e: KeyboardEvent) {
 
   if (e.key === 'Escape') {
     if (s.cropDraft) s.cancelCrop();
+    else if (s.pixelSel) dropSelection();
+    else if (s.wandSel) s.setWandSel(null);
     else s.setSelection([]);
     return;
   }
@@ -200,16 +292,28 @@ export function handleKeyDown(e: KeyboardEvent) {
     s.applyCrop();
     return;
   }
+  if (e.key === 'Enter' && s.pixelSel) {
+    e.preventDefault();
+    dropSelection();
+    return;
+  }
   if (e.key === 'Backspace' || e.key === 'Delete') {
     e.preventDefault();
-    s.removeAnnotations(s.selection);
+    run('delete');
     return;
   }
   const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-  if (arrows[e.key] && s.selection.length) {
+  if (arrows[e.key] && (s.selection.length || s.pixelSel)) {
     e.preventDefault();
     const step = e.shiftKey ? 10 : 1;
     nudge(arrows[e.key][0] * step, arrows[e.key][1] * step);
+    return;
+  }
+  if ((e.key === '[' || e.key === ']') && s.tool === 'mask-eraser') {
+    e.preventDefault();
+    const size = s.eraserSize;
+    const step = size < 20 ? 2 : size < 60 ? 5 : 10;
+    s.setPaintPrefs({ eraserSize: Math.max(4, Math.min(200, size + (e.key === ']' ? step : -step))) });
     return;
   }
   if (e.altKey || e.shiftKey) return;

@@ -4,6 +4,7 @@ import { readFile } from '@tauri-apps/plugin-fs';
 import type { Doc } from '../doc/model';
 import { useStore } from '../doc/store';
 import { isTauri, nativeReadClipboardImage } from './native';
+import { pasteIntoImage } from '../canvas/pixels';
 
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'gif', 'bmp', 'tif', 'tiff'];
 const PREVIEW_MAX = 2560;
@@ -156,17 +157,23 @@ export async function openDialog() {
   if (typeof path === 'string') await loadPath(path);
 }
 
-/** DOM paste event (⌘V). Returns true if an image was found. */
+/**
+ * DOM paste event (⌘V). With an image open, the clipboard image is pasted into it as a floating
+ * selection (like Paint); otherwise it opens as a new image. Returns true if an image was found.
+ */
 export async function handlePasteEvent(e: ClipboardEvent): Promise<boolean> {
   const items = Array.from(e.clipboardData?.items ?? []);
   const imageItem = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'));
-  if (imageItem) {
-    const file = imageItem.getAsFile();
-    if (file) {
-      e.preventDefault();
-      await loadBlob(file, pastedName(), null);
-      return true;
-    }
+  const file = imageItem?.getAsFile() ?? null;
+  if (useStore.getState().doc) {
+    e.preventDefault();
+    await pasteIntoImage(file);
+    return true;
+  }
+  if (file) {
+    e.preventDefault();
+    await loadBlob(file, pastedName(), null);
+    return true;
   }
   // Some apps put the image on the pasteboard in a form WebKit does not expose; ask Rust.
   const hasText = items.some((i) => i.kind === 'string');

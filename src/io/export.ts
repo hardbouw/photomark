@@ -4,7 +4,7 @@ import { writeFile } from '@tauri-apps/plugin-fs';
 import { outputSize } from '../doc/model';
 import { useStore } from '../doc/store';
 import { refs } from '../canvas/geometry';
-import { type EffectKind, effectCanvas } from '../canvas/effects';
+import { prepareForOutput } from '../canvas/pixels';
 import { isTauri, nativeEncodeWebp, nativeWriteClipboardPng } from './native';
 
 export type Format = 'png' | 'jpeg' | 'webp';
@@ -73,23 +73,18 @@ export async function renderOutput(opaque = false): Promise<HTMLCanvasElement> {
     const clone = content.clone() as Konva.Group;
     layer.add(clone);
 
-    clone.find('.screen-only').forEach((n) => n.destroy());
-    clone.find('.base-image').forEach((n) => (n as Konva.Image).image(doc.original));
-    clone.find('.region-img').forEach((n) => {
-      const img = n as Konva.Image;
-      const c = img.getAttr('docCrop') as { x: number; y: number; width: number; height: number };
-      const strength = img.getAttr('docStrength') as number;
-      img.image(effectCanvas(doc.original, c.x, c.y, c.width, c.height, img.getAttr('regionType') as EffectKind, strength));
-    });
+    prepareForOutput(clone, doc);
 
     const rendered = layer.toCanvas({ x: 0, y: 0, width: w, height: h, pixelRatio: 1 });
     let out: HTMLCanvasElement = rendered;
-    if (opaque) {
+    // A matte (Image ▸ Transparency ▸ output background) fills transparent areas; JPEG needs one anyway.
+    const matte = s.matte ?? (opaque ? '#ffffff' : null);
+    if (matte) {
       out = document.createElement('canvas');
       out.width = w;
       out.height = h;
       const ctx = out.getContext('2d')!;
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = matte;
       ctx.fillRect(0, 0, w, h);
       ctx.drawImage(rendered, 0, 0);
     }

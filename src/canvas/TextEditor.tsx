@@ -48,7 +48,7 @@ export function TextEditor({ a, doc, screen, zoom, onDone }: Props) {
     }
     el.style.height = '0px';
     el.style.height = `${el.scrollHeight}px`;
-  }, [value, zoom, isCallout, fs]);
+  }, [value, zoom, isCallout, fs, s.fontFamily, s.bold, s.italic, s.textBg]);
 
   return (
     <textarea
@@ -71,6 +71,10 @@ export function TextEditor({ a, doc, screen, zoom, onDone }: Props) {
         transform: `matrix(${m0 / zoom}, ${m1 / zoom}, ${m2 / zoom}, ${m3 / zoom}, ${m4}, ${m5})`,
         fontSize: `${fs * zoom}px`,
         fontFamily: s.fontFamily,
+        fontWeight: s.bold ? 'bold' : 'normal',
+        fontStyle: s.italic ? 'italic' : 'normal',
+        textDecoration: [s.underline && 'underline', s.strike && 'line-through'].filter(Boolean).join(' ') || 'none',
+        textAlign: s.align ?? 'left',
         lineHeight: 1.25,
         padding: `${pad * zoom}px`,
         color,

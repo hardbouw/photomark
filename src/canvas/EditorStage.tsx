@@ -1,13 +1,20 @@
 import { useShallow } from 'zustand/react/shallow';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Konva from 'konva';
-import { Circle, Group, Image as KImage, Layer, Rect, Shape, Stage, Transformer } from 'react-konva';
-import { type Annotation, type Rect as R, isRegion, newId } from '../doc/model';
+import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Transformer } from 'react-konva';
+import { type Annotation, type Rect as R, cropOrFull, isRegion, newId } from '../doc/model';
 import { displayTransforms, useStore } from '../doc/store';
-import { type ToolId } from '../tools/tools';
+import { type ToolId, isSelectTool, styleKeyFor } from '../tools/tools';
+import {
+  bucketFill, floatAnnotation, liftSelection, makeSel, pointInSel, sampleColor, stampFloat,
+} from './pixels';
 import { AnnotationNode, useStepNumbers } from './AnnotationNode';
 import { annotationTransform, contentPlacement, docToLayer, docToScreen, refs, uprightFrame } from './geometry';
 import { TextEditor } from './TextEditor';
+import { isTextEntry } from '../commands';
+import { blankMask, compositeRegion, hexToRgb, maskedPreview, previewPixels, primeMaskedPreview, selectionOverlay, stamp } from './transparency';
+import { wandClick } from './transparencyActions';
+import type { AlphaMask } from '../doc/model';
 
 type Pt = { x: number; y: number };
 
@@ -15,12 +22,42 @@ type Interaction =
   | { kind: 'pan'; start: Pt; startPan: Pt }
   | { kind: 'marquee'; start: Pt; additive: boolean }
   | { kind: 'text'; a: Annotation; isNew: boolean }
-  | { kind: 'draw'; tool: ToolId; start: Pt; startDoc: Pt; base: Annotation };
+  | { kind: 'draw'; tool: ToolId; start: Pt; startDoc: Pt; base: Annotation }
+  | { kind: 'pixsel'; free: boolean; start: Pt; pts: number[] }
+  | { kind: 'move-float'; id: string; startDoc: Pt; orig: Annotation; merge: boolean }
+  | { kind: 'mask-erase'; base: AlphaMask; data: Uint8ClampedArray; canvas: HTMLCanvasElement; last: Pt; restore: boolean };
+
+/** Checkerboard shown behind transparent pixels (a fixed screen-size pattern). */
+let checkerCanvas: HTMLCanvasElement | null = null;
+function checker() {
+  if (checkerCanvas) return checkerCanvas;
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 16, 16);
+  g.fillStyle = '#d9d9d9';
+  g.fillRect(0, 0, 8, 8);
+  g.fillRect(8, 8, 8, 8);
+  return (checkerCanvas = c);
+}
 
 const ALL_ANCHORS = ['top-left', 'top-center', 'top-right', 'middle-left', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
 const CORNER_ANCHORS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
-const DRAW_TOOLS: ToolId[] = ['arrow', 'line', 'rect', 'ellipse', 'pen', 'highlighter', 'blur', 'pixelate', 'redact', 'callout'];
+const DRAW_TOOLS: ToolId[] = ['arrow', 'line', 'rect', 'ellipse', 'pen', 'pencil', 'highlighter', 'eraser', 'shape', 'blur', 'pixelate', 'redact', 'callout'];
+
+/** Marching ants: a white line under a dashed black one (dash offset is animated). */
+function Ants({ points, zoom }: { points: number[]; zoom: number }) {
+  return (
+    <>
+      <Line points={points} closed stroke="#fff" strokeWidth={1 / zoom} listening={false} />
+      <Line name="ants" points={points} closed stroke="#000" strokeWidth={1 / zoom} dash={[4 / zoom, 4 / zoom]} listening={false} />
+    </>
+  );
+}
+
+const rectPoints = (r: R) => [r.x, r.y, r.x + r.w, r.y, r.x + r.w, r.y + r.h, r.x, r.y + r.h];
 
 export const CROP_RATIOS: { id: string; label: string; r: number | null }[] = [
   { id: 'free', label: 'Free', r: null },
@@ -49,19 +86,30 @@ export function EditorStage() {
   const annotations = useStore((s) => s.annotations);
   const selection = useStore((s) => s.selection);
   const tool = useStore((s) => s.tool);
+  const toolStyles = useStore((s) => s.toolStyles);
+  const showGrid = useStore((s) => s.showGrid);
   const zoom = useStore((s) => s.zoom);
   const pan = useStore((s) => s.pan);
   const viewport = useStore((s) => s.viewport);
   const cropDraft = useStore((s) => s.cropDraft);
   const cropRatio = useStore((s) => s.cropRatio);
   const editingTextId = useStore((s) => s.editingTextId);
+  const pixelSel = useStore((s) => s.pixelSel);
   const transforms = useStore(useShallow(displayTransforms));
+  const mask = useStore((s) => s.mask);
+  const matte = useStore((s) => s.matte);
+  const wandSel = useStore((s) => s.wandSel);
+  const eraserSize = useStore((s) => s.eraserSize);
+  const eraserShape = useStore((s) => s.eraserShape);
 
   const [draft, setDraft] = useState<Annotation | null>(null);
   const [marquee, setMarquee] = useState<{ a: Pt; b: Pt } | null>(null);
   const [override, setOverride] = useState<Annotation | null>(null);
   const [textEdit, setTextEdit] = useState<{ a: Annotation; isNew: boolean } | null>(null);
+  const [selDraft, setSelDraft] = useState<{ free: boolean; pts: number[] } | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
+  const [liveMask, setLiveMask] = useState<HTMLCanvasElement | null>(null);
+  const brushRef = useRef<HTMLDivElement>(null);
   const act = useRef<Interaction | null>(null);
 
   const stepNumbers = useStepNumbers(annotations);
@@ -87,10 +135,7 @@ export function EditorStage() {
 
   // ── space bar for panning ───────────────────────────────────────
   useEffect(() => {
-    const isTyping = () => {
-      const el = document.activeElement;
-      return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement)?.isContentEditable;
-    };
+    const isTyping = () => isTextEntry();
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !isTyping()) {
         e.preventDefault();
@@ -164,9 +209,9 @@ export function EditorStage() {
     const tr = trRef.current;
     const stage = stageRef.current;
     if (!tr || !stage) return;
-    const nodes = tool === 'select' && !singleLine
-      ? selection.filter((id) => id !== editingTextId).map((id) => stage.findOne('#' + id)).filter(Boolean) as Konva.Node[]
-      : [];
+    const floatId = isSelectTool(tool) && pixelSel?.kind === 'float' ? pixelSel.id : null;
+    const ids = floatId ? [floatId] : tool === 'select' && !singleLine ? selection.filter((id) => id !== editingTextId) : [];
+    const nodes = ids.map((id) => stage.findOne('#' + id)).filter(Boolean) as Konva.Node[];
     tr.nodes(nodes);
     tr.getLayer()?.batchDraw();
   });
@@ -175,6 +220,25 @@ export function EditorStage() {
     const tr = cropTrRef.current;
     if (tr && cropRectRef.current) tr.nodes([cropRectRef.current]);
   }, [cropDraft !== null]);
+
+  // Marching ants (redrawn ~10×/s, only while an outline is shown).
+  useEffect(() => {
+    const layer = stageRef.current?.getLayers()[0];
+    if (!layer) return;
+    let step = -1;
+    const anim = new Konva.Animation((f) => {
+      const ants = layer.find('.ants');
+      const n = Math.floor((f?.time ?? 0) / 100);
+      if (!ants.length || n === step) return false;
+      step = n;
+      const z = useStore.getState().zoom;
+      ants.forEach((a) => (a as Konva.Line).dashOffset(-(n % 8) / z));
+    }, layer);
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  }, []);
 
   // ── text editing ─────────────────────────────────────────────────
   const beginTextEdit = (a: Annotation, isNew: boolean) => {
@@ -191,7 +255,8 @@ export function EditorStage() {
     const s = useStore.getState();
     const empty = text.trim() === '' && te.a.type === 'text';
     if (te.isNew) {
-      if (!empty) s.addAnnotation({ ...te.a, props: { ...te.a.props, text } });
+      // Formatting changed while typing (options bar) lands in the tool style.
+      if (!empty) s.addAnnotation({ ...te.a, style: { ...s.toolStyles[te.a.type] }, props: { ...te.a.props, text } });
     } else if (empty) {
       s.removeAnnotations([te.a.id]);
     } else if (text !== te.a.props.text) {
@@ -200,11 +265,38 @@ export function EditorStage() {
   };
 
   // ── pointer handling ─────────────────────────────────────────────
-  const newAnnotation = (type: Annotation['type'], at: Pt): Annotation => {
+  const newAnnotation = (type: Annotation['type'], at: Pt, fromTool?: ToolId): Annotation => {
     const s = useStore.getState();
-    const style = { ...s.toolStyles[type] };
+    const style = type === 'eraser' ? { ...s.toolStyles.eraser, stroke: s.bgColor }
+      : fromTool === 'pencil' ? { ...s.toolStyles.pencil } : { ...s.toolStyles[type] };
     const frame = isRegion(type) ? { rotation: 0, scaleX: 1 as const, scaleY: 1 as const } : uprightFrame(transforms);
-    return { id: newId(), type, x: at.x, y: at.y, ...frame, props: {}, style };
+    const props: Annotation['props'] = fromTool === 'pencil' ? { brush: 'pencil' }
+      : type === 'pen' && s.brush !== 'brush' ? { brush: s.brush }
+      : type === 'shape' ? { shape: s.shapeKind } : {};
+    return { id: newId(), type, x: at.x, y: at.y, ...frame, props, style };
+  };
+
+  /** Stamps the transparency eraser from the last point to `to` (preview px) and repaints that area. */
+  const eraseTo = (a: Extract<Interaction, { kind: 'mask-erase' }>, to: Pt, first = false) => {
+    const s = useStore.getState();
+    const px = previewPixels(doc);
+    const r = Math.max(0.5, (s.eraserSize / 2) * doc.previewScale);
+    const spacing = Math.max(1, r * 0.4);
+    const dist = Math.hypot(to.x - a.last.x, to.y - a.last.y);
+    const n = first ? 0 : Math.max(1, Math.ceil(dist / spacing));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = first ? 0 : 1; i <= n; i++) {
+      const t = n ? i / n : 1;
+      const b = stamp(a.data, px.w, px.h, a.last.x + (to.x - a.last.x) * t, a.last.y + (to.y - a.last.y) * t, r,
+        s.eraserHardness, s.eraserShape, a.restore, px.rgba);
+      x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1);
+    }
+    a.last = to;
+    if (x1 <= x0 || y1 <= y0) return;
+    const ctx = a.canvas.getContext('2d')!;
+    ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+    compositeRegion(px, a.data, hexToRgb(a.base.bg), ctx, x0, y0, x1, y1);
+    stageRef.current?.batchDraw();
   };
 
   const onStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
@@ -218,13 +310,87 @@ export function EditorStage() {
       act.current = { kind: 'pan', start: p, startPan: { ...s.pan } };
       return;
     }
+    if (tool === 'magnifier' && (evt.button === 0 || evt.button === 2)) {
+      const out = evt.button === 2 || evt.altKey;
+      s.zoomAt(out ? s.zoom / 2 : s.zoom * 2, p);
+      return;
+    }
+    if (tool === 'picker' && (evt.button === 0 || evt.button === 2)) {
+      const c = sampleColor(screenToDoc(p));
+      if (!c) return;
+      if (evt.button === 2 || s.prevTool === 'eraser') { // the eraser paints with Colour 2
+        if (evt.button === 0) s.setTool('eraser');
+        s.setPaintPrefs({ bgColor: c });
+        s.showToast(`Background colour (Colour 2) set to ${c}`);
+        return;
+      }
+      const back = s.prevTool;
+      s.setTool(back);
+      if (styleKeyFor(back) || useStore.getState().selection.length) useStore.getState().setStyle({ stroke: c });
+      s.showToast(`Picked ${c}`);
+      return;
+    }
     if (evt.button !== 0) return;
     if (tool === 'crop') return;
+
+    if (tool === 'wand') {
+      wandClick(screenToDoc(p), evt.altKey);
+      return;
+    }
+    if (tool === 'mask-eraser') {
+      const base = s.mask ?? blankMask(doc, { tolerance: s.removeTolerance, feather: s.removeFeather });
+      const canvas = document.createElement('canvas');
+      canvas.width = base.w;
+      canvas.height = base.h;
+      canvas.getContext('2d')!.drawImage(maskedPreview(doc, base), 0, 0);
+      const d = screenToDoc(p);
+      const at = { x: d.x * doc.previewScale, y: d.y * doc.previewScale };
+      const a: Interaction = { kind: 'mask-erase', base, data: new Uint8ClampedArray(base.data), canvas, last: at, restore: s.eraserRestore !== evt.altKey };
+      act.current = a;
+      eraseTo(a, at, true);
+      setLiveMask(canvas);
+      return;
+    }
 
     const target = e.target;
     const annotNode = target.findAncestor('.annot', true) as Konva.Node | undefined;
     const isUi = target.getParent()?.className === 'Transformer' || target.name() === 'endpoint';
     if (isUi) return;
+
+    if (isSelectTool(tool)) {
+      const d = screenToDoc(p);
+      const ps = s.pixelSel;
+      const copy = evt.altKey || evt.metaKey;
+      if (ps?.kind === 'float' && annotNode?.id() === ps.id) {
+        if (copy) stampFloat();
+        const orig = floatAnnotation(ps);
+        if (orig) act.current = { kind: 'move-float', id: orig.id, startDoc: d, orig, merge: false };
+        return;
+      }
+      if (ps?.kind === 'outline' && pointInSel(ps.sel, d)) {
+        try {
+          const patch = liftSelection(copy);
+          if (patch) act.current = { kind: 'move-float', id: patch.id, startDoc: d, orig: patch, merge: true };
+        } catch (err) {
+          s.showToast(`Could not lift the selection: ${String(err)}`);
+        }
+        return;
+      }
+      s.setPixelSel(null);
+      act.current = { kind: 'pixsel', free: tool === 'free-select', start: p, pts: [d.x, d.y] };
+      setSelDraft(null);
+      return;
+    }
+
+    if (tool === 'bucket') {
+      const st = s.toolStyles.bucket;
+      try {
+        bucketFill(screenToDoc(p), st.stroke, st.tolerance);
+      } catch (err) {
+        s.showToast(`Fill failed: ${String(err)}`);
+      }
+      return;
+    }
 
     if (tool === 'select') {
       if (annotNode) {
@@ -261,7 +427,7 @@ export function EditorStage() {
 
     if (DRAW_TOOLS.includes(tool)) {
       s.setSelection([]);
-      const base = newAnnotation(tool as Annotation['type'], docPt);
+      const base = newAnnotation(tool === 'pencil' ? 'pen' : tool as Annotation['type'], docPt, tool);
       act.current = { kind: 'draw', tool, start: p, startDoc: docPt, base };
       setDraft(null);
     }
@@ -280,14 +446,17 @@ export function EditorStage() {
         return { ...b, props: { points: [0, 0, dx, dy] } };
       }
       case 'pen':
+      case 'pencil':
+      case 'eraser':
       case 'highlighter': {
-        if (a.tool === 'highlighter' && shift) return { ...b, props: { points: [0, 0, dx, dy] } };
+        if ((a.tool === 'highlighter' || a.tool === 'pencil') && shift) return { ...b, props: { ...b.props, points: [0, 0, dx, dy] } };
         const prev = draft && draft.id === b.id ? draft.props.points ?? [0, 0] : [0, 0];
         const lx = prev[prev.length - 2], ly = prev[prev.length - 1];
         if (!final && Math.hypot(dx - lx, dy - ly) * zoom < 2) return draft;
-        return { ...b, props: { points: [...prev, dx, dy] } };
+        return { ...b, props: { ...b.props, points: [...prev, dx, dy] } };
       }
       case 'rect':
+      case 'shape':
       case 'ellipse': {
         if (shift) {
           const m = Math.max(Math.abs(dx), Math.abs(dy));
@@ -297,7 +466,7 @@ export function EditorStage() {
         // Keep w/h positive: move the origin along the node's own axes.
         const ox = Math.min(0, dx), oy = Math.min(0, dy);
         const origin = annotationTransform(b).point({ x: ox, y: oy });
-        return { ...b, x: origin.x, y: origin.y, props: { w: Math.abs(dx), h: Math.abs(dy) } };
+        return { ...b, x: origin.x, y: origin.y, props: { ...b.props, w: Math.abs(dx), h: Math.abs(dy) } };
       }
       case 'blur':
       case 'pixelate':
@@ -332,6 +501,24 @@ export function EditorStage() {
         setMarquee({ a: a.start, b: p });
       } else if (a.kind === 'draw') {
         setDraft(updateDraw(p, e.shiftKey, false));
+      } else if (a.kind === 'pixsel') {
+        const d = screenToDoc(p);
+        if (a.free) {
+          const n = a.pts.length;
+          const dx = (d.x - a.pts[n - 2]) * zoom, dy = (d.y - a.pts[n - 1]) * zoom;
+          if (Math.hypot(dx, dy) >= 2) a.pts.push(d.x, d.y);
+          setSelDraft({ free: true, pts: [...a.pts] });
+        } else {
+          a.pts = [a.pts[0], a.pts[1], d.x, d.y];
+          const [x0, y0] = a.pts;
+          setSelDraft({ free: false, pts: rectPoints({ x: Math.min(x0, d.x), y: Math.min(y0, d.y), w: Math.abs(d.x - x0), h: Math.abs(d.y - y0) }) });
+        }
+      } else if (a.kind === 'mask-erase') {
+        const d = screenToDoc(p);
+        eraseTo(a, { x: d.x * doc.previewScale, y: d.y * doc.previewScale });
+      } else if (a.kind === 'move-float') {
+        const d = screenToDoc(p);
+        setOverride({ ...a.orig, x: a.orig.x + d.x - a.startDoc.x, y: a.orig.y + d.y - a.startDoc.y });
       }
     };
     const up = (e: PointerEvent) => {
@@ -342,6 +529,39 @@ export function EditorStage() {
       const s = useStore.getState();
       if (a.kind === 'text') {
         beginTextEdit(a.a, a.isNew);
+        return;
+      }
+      if (a.kind === 'mask-erase') {
+        const next: AlphaMask = { ...a.base, data: a.data };
+        primeMaskedPreview(next, a.canvas); // the stroke canvas is already the composite
+        s.commit((sn) => ({ ...sn, mask: next }));
+        setLiveMask(null);
+        return;
+      }
+      if (a.kind === 'pixsel') {
+        setSelDraft(null);
+        const d = screenToDoc(p);
+        const pts = a.free ? [...a.pts, d.x, d.y] : [a.pts[0], a.pts[1], d.x, d.y];
+        // A click (no real extent) deselects. A free-form loop ends near its start, so measure the spread.
+        let w = 0, h = 0;
+        for (let i = 2; i < pts.length; i += 2) {
+          w = Math.max(w, Math.abs(pts[i] - pts[0]));
+          h = Math.max(h, Math.abs(pts[i + 1] - pts[1]));
+        }
+        if (Math.max(w, h) * zoom < 3) return;
+        const sel = makeSel(pts, a.free);
+        s.setPixelSel(sel ? { kind: 'outline', sel } : null);
+        return;
+      }
+      if (a.kind === 'move-float') {
+        const d = screenToDoc(p);
+        const dx = d.x - a.startDoc.x, dy = d.y - a.startDoc.y;
+        setOverride(null);
+        if (dx === 0 && dy === 0) return;
+        s.commit((sn) => ({
+          ...sn,
+          annotations: sn.annotations.map((x) => (x.id === a.id ? { ...x, x: a.orig.x + dx, y: a.orig.y + dy } : x)),
+        }), a.merge ? `float:${a.id}` : undefined, a.merge);
         return;
       }
       if (a.kind === 'marquee') {
@@ -365,7 +585,7 @@ export function EditorStage() {
           if (pr.points) {
             let len = 0;
             for (let i = 2; i < pr.points.length; i += 2) len += Math.hypot(pr.points[i] - pr.points[i - 2], pr.points[i + 1] - pr.points[i - 1]);
-            return len * zoom < 4 && final.type !== 'pen';
+            return len * zoom < 4 && final.type !== 'pen'; // a pen click leaves a dot
           }
           if (final.type === 'callout') return false;
           return ((pr.w ?? 0) * zoom < 4 || (pr.h ?? 0) * zoom < 4);
@@ -567,12 +787,51 @@ export function EditorStage() {
   const regionSelected = selectedAnns.some((a) => isRegion(a.type));
   const ratioLocked = selectedAnns.some((a) => a.type === 'text' || a.type === 'step');
   const cursor = spaceHeld || act.current?.kind === 'pan' ? 'grab'
-    : tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'crop' ? 'default' : 'crosshair';
+    : tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'crop' ? 'default'
+    : tool === 'picker' ? 'copy' : tool === 'magnifier' ? 'zoom-in' : tool === 'mask-eraser' ? 'none' : 'crosshair';
 
-  const textEditStyleAnn = textEdit ? (annotations.find((a) => a.id === textEdit.a.id) ?? textEdit.a) : null;
+  // Selection outline (or the one being drawn), in original px.
+  const outlineSel = pixelSel?.kind === 'outline' ? pixelSel.sel : null;
+  const selOverlay = outlineSel || selDraft ? (
+    <Group {...place.outer}>
+      <Group {...place.inner}>
+        {outlineSel && <Ants points={outlineSel.path ?? rectPoints(outlineSel.rect)} zoom={zoom} />}
+        {outlineSel?.invert && <Ants points={rectPoints(cropOrFull(doc, transforms))} zoom={zoom} />}
+        {selDraft && <Ants points={selDraft.pts} zoom={zoom} />}
+      </Group>
+    </Group>
+  ) : null;
+  const floating = isSelectTool(tool) && pixelSel?.kind === 'float';
+
+  const onPointerTrack = (e: { clientX: number; clientY: number }) => {
+    const r = wrapRef.current!.getBoundingClientRect();
+    const b = brushRef.current;
+    if (b) {
+      b.style.left = `${e.clientX - r.left}px`;
+      b.style.top = `${e.clientY - r.top}px`;
+      b.style.display = 'block';
+    }
+    const x = Math.floor((e.clientX - r.left - pan.x) / zoom), y = Math.floor((e.clientY - r.top - pan.y) / zoom);
+    const cur = useStore.getState().pointer;
+    if (!cur || cur.x !== x || cur.y !== y) useStore.getState().setPointer({ x, y });
+  };
+
+  const wandSelImg = useMemo(() => {
+    if (!wandSel) return null;
+    const px = previewPixels(doc);
+    return selectionOverlay(wandSel, px.w, px.h);
+  }, [wandSel, doc]);
+
+  const textEditStyleAnn = textEdit
+    ? (annotations.find((a) => a.id === textEdit.a.id) ?? { ...textEdit.a, style: toolStyles[textEdit.a.type] })
+    : null;
 
   return (
-    <div className="canvas-wrap" ref={wrapRef} style={{ cursor }} onContextMenu={(e) => e.preventDefault()}>
+    <div className="canvas-wrap" ref={wrapRef} style={{ cursor }} onContextMenu={(e) => e.preventDefault()}
+      onMouseMove={onPointerTrack} onMouseLeave={() => {
+        useStore.getState().setPointer(null);
+        if (brushRef.current) brushRef.current.style.display = 'none';
+      }}>
       <Stage
         ref={stageRef}
         width={viewport.w}
@@ -586,11 +845,14 @@ export function EditorStage() {
         onDragEnd={onDragEnd}
       >
         <Layer>
-          <Rect name="backdrop" x={0} y={0} width={place.out.w} height={place.out.h} fill="#fff" listening={false}
+          <Rect name="backdrop" x={0} y={0} width={place.out.w} height={place.out.h} listening={false}
+            fill={mask && !matte ? undefined : matte ?? '#fff'}
+            fillPatternImage={mask && !matte ? (checker() as unknown as HTMLImageElement) : undefined}
+            fillPatternScaleX={1 / zoom} fillPatternScaleY={1 / zoom}
             shadowColor="#000" shadowBlur={24 / zoom} shadowOpacity={0.35} />
           <Group ref={contentRef} {...place.outer}>
             <Group {...place.inner} clipX={place.clip.x} clipY={place.clip.y} clipWidth={place.clip.w} clipHeight={place.clip.h}>
-              <KImage name="base-image" image={doc.preview} width={doc.naturalWidth} height={doc.naturalHeight} listening={false} />
+              <KImage name="base-image" image={liveMask ?? (mask ? maskedPreview(doc, mask) : doc.preview)} width={doc.naturalWidth} height={doc.naturalHeight} listening={false} />
               {annotations.map((a) => (
                 <AnnotationNode
                   key={a.id}
@@ -603,15 +865,42 @@ export function EditorStage() {
                 />
               ))}
               {draft && <AnnotationNode a={draft} doc={doc} zoom={zoom} />}
+              {wandSelImg && (
+                <KImage name="screen-only" image={wandSelImg} width={doc.naturalWidth} height={doc.naturalHeight} listening={false} />
+              )}
             </Group>
           </Group>
+          {showGrid && (
+            <Shape
+              listening={false}
+              sceneFunc={(ctx) => {
+                // Paint-style gridlines, spaced so they stay ≥ 8 screen px apart.
+                let step = 1;
+                while (step * zoom < 8) step *= 2;
+                ctx.beginPath();
+                for (let x = step; x < place.out.w; x += step) {
+                  ctx.moveTo(x, 0);
+                  ctx.lineTo(x, place.out.h);
+                }
+                for (let y = step; y < place.out.h; y += step) {
+                  ctx.moveTo(0, y);
+                  ctx.lineTo(place.out.w, y);
+                }
+                ctx.setAttr('strokeStyle', 'rgba(128,128,128,0.45)');
+                ctx.setAttr('lineWidth', 1 / zoom);
+                ctx.stroke();
+              }}
+            />
+          )}
           {cropOverlay}
+          {selOverlay}
           <Transformer
             ref={trRef}
-            rotateEnabled={!regionSelected}
+            borderDash={floating ? [4, 3] : undefined}
+            rotateEnabled={floating || !regionSelected}
             flipEnabled={false}
-            keepRatio={ratioLocked}
-            enabledAnchors={ratioLocked ? CORNER_ANCHORS : ALL_ANCHORS}
+            keepRatio={!floating && ratioLocked}
+            enabledAnchors={!floating && ratioLocked ? CORNER_ANCHORS : ALL_ANCHORS}
             ignoreStroke
             anchorSize={9}
             anchorCornerRadius={2}
@@ -658,6 +947,11 @@ export function EditorStage() {
           zoom={zoom}
           onDone={endTextEdit}
         />
+      )}
+      {tool === 'mask-eraser' && (
+        <div ref={brushRef} className="brush-outline" style={{
+          width: eraserSize * zoom, height: eraserSize * zoom, borderRadius: eraserShape === 'circle' ? '50%' : 0,
+        }} />
       )}
     </div>
   );

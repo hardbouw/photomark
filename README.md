@@ -2,7 +2,8 @@
 
 Personal macOS app for editing and annotating photos and screenshots (Tauri 2 + React + Konva).
 
-Paste (⌘V), drop or open an image → crop / rotate / resize → annotate → blur, pixelate or redact → export or copy (⇧⌘C).
+Paste (⌘V), drop or open an image (or File → New blank image, ⌘N) → crop / rotate / resize → draw, annotate, remove the background → blur, pixelate or redact → export or copy (⇧⌘C).
+The window is laid out like Windows 11 Paint: a ribbon (Clipboard, Image, Tools, Transparency, Brushes, Shapes, Annotate, Size, Colours), a floating options bar for the current tool (text formatting, outline/fill, sliders), rulers and gridlines (View menu), and a status bar with a zoom slider.
 The original is never modified: all edits are stored as data and applied at full resolution on export.
 
 ## Run and build
@@ -33,8 +34,13 @@ The `.dmg` lands in `src-tauri/target/release/bundle/dmg/`. It is unsigned: on f
 
 | Key | Tool | Key | Action |
 |---|---|---|---|
-| V | Select | ⌘O | Open |
-| C | Crop (Enter applies, Esc cancels) | ⌘V | Paste image |
+| S | Rectangular selection | ⌘A | Select all (pixels; objects with Move objects) |
+| F | Free-form selection | ⇧⌘I | Invert selection |
+| G | Fill with colour | ⌘C / ⌘X | Copy / cut selection |
+| Q | Eraser (paints Colour 2) | ⌘V | Paste into the image as a selection |
+| I | Colour picker (right-click → Colour 2) | ⇧⌘X | Crop to selection |
+| V | Move objects | ⌘O | Open |
+| C | Crop (Enter applies, Esc cancels) | ⌥⌘V | New image from clipboard |
 | A | Arrow | ⌘S / ⇧⌘S | Save / Export as |
 | L | Line | ⇧⌘C | Copy result |
 | R | Rectangle | ⌘Z / ⇧⌘Z | Undo / Redo |
@@ -47,12 +53,31 @@ The `.dmg` lands in `src-tauri/target/release/bundle/dmg/`. It is unsigned: on f
 | B | Blur | ⌥⌘L / ⌥⌘R | Rotate left / right |
 | X | Pixelate | ⌥⌘I | Resize image |
 | D | Redact | Space+drag | Pan |
+| Y | Pencil | ⌘N | New blank image |
+| U | Shape (last one from the Shapes gallery) | ⇧⌘B | Remove background |
+| Z | Magnifier (⌥/right-click zooms out) | ⌘G / ⌘R | Gridlines / Rulers |
+| W | Magic wand | Esc | Clear the wand selection |
+| M | Transparency eraser | [ / ] | Transparency eraser size |
+
+Selections work like Microsoft Paint: drag inside a selection to move it (⌥-drag moves a copy), drag its handles to resize or rotate, ⌫ fills it with the background colour (Colour 2), Esc / Enter / clicking outside places it. With a selection active, Rotate and Flip apply to the selection. *Transparent selection* (Selection menu, or the options bar while a selection tool is active) leaves background-coloured pixels out when moving or pasting; near matches count too, so off-white scans and JPEGs key out cleanly.
+
+### Transparency
+
+Ported from Toolify's Image Preparer:
+
+- **Remove background** (Transparency group, or Image → Remove Background) detects the background colour from the image's edges and flood-fills it from the border, so enclosed areas of the same colour are kept. *Tolerance* (1–160) and *Feather* (0–24 px) in the options bar rebuild the cut live. Rebuilding replaces wand and eraser edits, as in Image Preparer. *Remove Colour 2 instead* uses your background colour rather than the detected one.
+- **Magic wand** (W): click to select connected similar colour, ⌥-click to subtract, ⌫ makes the selection transparent.
+- **Transparency eraser** (M): drag to erase to transparency, with size, hardness and a round or square tip. *Restore* (or ⌥-drag) brings pixels back.
+- Edge pixels are decontaminated so the old background doesn't tint them. Transparent areas show a checkerboard. *Output background* chooses between a transparent PNG/WebP and a Colour 2 fill. JPEG always gets a fill.
+- Image Preparer's *Make transparent with AI* (remove.bg) is not included: it needs a paid API key and a server.
 
 Shift snaps lines and arrows to 45°, makes rectangles square and ellipses round, and makes the highlighter draw a straight line.
 
 ## How it works
 
-- `src/doc/` holds the document model, the zustand store and the undo history (snapshots of transforms + annotations).
+- `src/doc/` holds the document model, the zustand store and the undo history (snapshots of transforms, annotations, the transparency mask and the output matte).
+- Transparency is an alpha mask at preview resolution (`src/canvas/transparency.ts`). On export it is scaled up with smoothing onto the full-resolution original and decontaminated (`maskedOriginal`).
 - Annotations are stored in original-image pixels. The screen draws a ≤2560 px preview copy; export re-renders from the original.
+- Pixel edits never touch the original either: `src/canvas/pixels.ts` renders what is visible under a selection at full resolution and stores it as a `patch` (bitmap) annotation; deleting or moving leaves an `area` annotation in the background colour.
 - `src/io/export.ts` clones the live Konva content, swaps in the full-resolution original and re-processes blur/pixelate regions from original pixels (`src/canvas/effects.ts`), so hidden content is never in the output.
 - `src-tauri/src/lib.rs` defines the native menu and three raw-bytes commands: clipboard image read/write and PNG→WebP (WKWebView can't encode WebP).

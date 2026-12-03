@@ -5,6 +5,7 @@ import type { Annotation, Doc } from '../doc/model';
 import { contrastColor } from '../tools/tools';
 import { measureTextHeight } from './geometry';
 import { type EffectKind, effectCanvas } from './effects';
+import { paintBrush, traceShape } from './shapes';
 
 type Props = {
   a: Annotation;
@@ -55,13 +56,43 @@ export function AnnotationNode({ a, doc, zoom, stepNumber, draggable, hidden }: 
           <Line points={pts} stroke={s.stroke} strokeWidth={sw} hitStrokeWidth={hit} lineCap="round" />
         </Group>
       );
-    case 'pen':
+    case 'pen': {
+      const brush = a.props.brush ?? 'brush';
+      if (brush === 'brush' || brush === 'pencil') {
+        return (
+          <Group {...common} opacity={s.opacity}>
+            <Line points={pts} stroke={s.stroke} strokeWidth={sw} hitStrokeWidth={hit}
+              tension={brush === 'pencil' ? 0 : 0.4} lineCap="round" lineJoin="round" />
+          </Group>
+        );
+      }
       return (
         <Group {...common} opacity={s.opacity}>
-          <Line points={pts} stroke={s.stroke} strokeWidth={sw} hitStrokeWidth={hit} tension={0.4}
-            lineCap="round" lineJoin="round" />
+          <Shape listening={false} sceneFunc={(ctx) => paintBrush(ctx._context, brush, pts, s.stroke, sw, a.id)} />
+          <Line points={pts} stroke="rgba(0,0,0,0)" strokeWidth={sw} hitStrokeWidth={hit * 1.5} />
         </Group>
       );
+    }
+    case 'shape': {
+      const w = a.props.w ?? 0, h = a.props.h ?? 0, kind = a.props.shape ?? 'triangle';
+      return (
+        <Group {...common} opacity={s.opacity}>
+          <Shape
+            sceneFunc={(ctx, shape) => {
+              traceShape(ctx, kind, w, h);
+              ctx.fillStrokeShape(shape);
+            }}
+            stroke={sw > 0 ? s.stroke : undefined}
+            strokeWidth={sw}
+            strokeEnabled={sw > 0}
+            fill={s.fill ?? undefined}
+            fillEnabled={!!s.fill}
+            lineJoin="round"
+            hitStrokeWidth={hit}
+          />
+        </Group>
+      );
+    }
     case 'highlighter':
       return (
         <Group {...common} opacity={s.opacity} globalCompositeOperation="multiply">
@@ -92,7 +123,7 @@ export function AnnotationNode({ a, doc, zoom, stepNumber, draggable, hidden }: 
         <Label {...common} opacity={s.opacity}>
           <Tag fill={s.textBg ? (s.fill ?? contrastColor(s.stroke)) : 'rgba(0,0,0,0)'} cornerRadius={fs * 0.2} />
           <Text text={a.props.text ?? ''} fontSize={fs} fontFamily={s.fontFamily} fill={s.stroke}
-            padding={s.textBg ? fs * TEXT_PAD : 0} lineHeight={1.25} />
+            padding={s.textBg ? fs * TEXT_PAD : 0} lineHeight={1.25} {...textStyle(s)} />
         </Label>
       );
     }
@@ -118,7 +149,59 @@ export function AnnotationNode({ a, doc, zoom, stepNumber, draggable, hidden }: 
     case 'blur':
     case 'pixelate':
       return <RegionEffect a={a} doc={doc} common={common} zoom={zoom} />;
+    case 'eraser':
+      return (
+        <Group {...common}>
+          <Line points={pts} stroke={s.stroke} strokeWidth={sw} hitStrokeWidth={hit} lineCap="square" lineJoin="round" />
+        </Group>
+      );
+    case 'patch':
+      return (
+        <Group {...common} opacity={s.opacity}>
+          <KImage image={a.props.img} width={a.props.w} height={a.props.h} />
+        </Group>
+      );
+    case 'area':
+      return <Area a={a} common={common} />;
   }
+}
+
+/** Konva text attributes for bold / italic / underline / strikethrough / alignment. */
+export function textStyle(s: Annotation['style']) {
+  const fontStyle = [s.italic && 'italic', s.bold && 'bold'].filter(Boolean).join(' ') || 'normal';
+  const textDecoration = [s.underline && 'underline', s.strike && 'line-through'].filter(Boolean).join(' ');
+  return { fontStyle, textDecoration, align: s.align ?? 'left' };
+}
+
+/** Solid polygon (or a box minus the polygon, for an inverted selection). */
+function Area({ a, common }: { a: Annotation; common: Record<string, unknown> }) {
+  const p = a.props.points ?? [];
+  const w = a.props.w ?? 0, h = a.props.h ?? 0;
+  const trace = (ctx: Konva.Context) => {
+    ctx.beginPath();
+    if (a.props.invert) ctx.rect(0, 0, w, h);
+    if (p.length >= 6) {
+      ctx.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+      ctx.closePath();
+    }
+  };
+  return (
+    <Group {...common}>
+      <Shape
+        fill="#000"
+        sceneFunc={(ctx) => {
+          trace(ctx);
+          ctx.setAttr('fillStyle', a.style.stroke);
+          ctx._context.fill('evenodd');
+        }}
+        hitFunc={(ctx, shape) => {
+          trace(ctx);
+          ctx.fillStrokeShape(shape);
+        }}
+      />
+    </Group>
+  );
 }
 
 function Callout({ a, common, unit }: { a: Annotation; common: Record<string, unknown>; unit: number }) {
@@ -171,7 +254,7 @@ function Callout({ a, common, unit }: { a: Annotation; common: Record<string, un
         }}
       />
       <Text text={a.props.text ?? ''} width={w} padding={fs * CALLOUT_PAD} fontSize={fs} fontFamily={s.fontFamily}
-        fill={contrastColor(fill)} lineHeight={1.25} wrap="word" listening={false} />
+        fill={contrastColor(fill)} lineHeight={1.25} wrap="word" listening={false} {...textStyle(s)} />
     </Group>
   );
 }

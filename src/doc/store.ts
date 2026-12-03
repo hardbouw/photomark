@@ -1,22 +1,39 @@
 import { create } from 'zustand';
 import {
-  type Annotation, type AnnotationType, type Doc, type Rect, type Snapshot, type Style, type Transforms,
+  type AlphaMask, type Annotation, type Doc, type Rect, type SelShape, type Snapshot, type Style, type Transforms,
   emptyTransforms, outputSize,
 } from './model';
 import { History } from './history';
-import { type ToolId, loadToolStyles, saveToolStyles } from '../tools/tools';
+import {
+  DEFAULT_PAINT_PREFS, type PaintPrefs, type StyleKey, type ToolId, loadPaintPrefs, loadToolStyles, savePaintPrefs, saveToolStyles, styleKeyFor,
+} from '../tools/tools';
 
 export const history = new History();
 
-export type DialogKind = 'export' | 'resize' | null;
+export type DialogKind = 'export' | 'resize' | 'colors' | 'new' | null;
 
-type State = {
+/**
+ * Paint-style pixel selection. An outline marks pixels; lifting it (move, nudge, rotate…) turns
+ * the pixels into a floating 'patch' annotation and leaves a background-coloured 'area' behind.
+ */
+export type PixelSel =
+  | { kind: 'outline'; sel: SelShape }
+  | { kind: 'float'; id: string; source: HTMLCanvasElement };
+
+type State = PaintPrefs & {
   doc: Doc | null;
   transforms: Transforms;
   annotations: Annotation[];
+  mask: AlphaMask | null;
+  matte: string | null;
+  wandSel: Uint8Array | null; // magic-wand selection at mask resolution (1 = selected)
   selection: string[];
   tool: ToolId;
-  toolStyles: Record<AnnotationType, Style>;
+  toolStyles: Record<StyleKey, Style>;
+  pixelSel: PixelSel | null;
+  activeSlot: 1 | 2; // which of Colour 1 / Colour 2 the palette sets
+  prevTool: ToolId; // tool to return to after the colour picker
+  pointer: { x: number; y: number } | null; // output px under the mouse
   dirty: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -36,7 +53,7 @@ type Actions = {
   setDoc: (doc: Doc) => void;
   closeDoc: () => void;
   /** coalesce: repeated commits with the same key within a short time form one undo step (sliders). */
-  commit: (fn: (s: Snapshot) => Snapshot, coalesce?: string) => void;
+  commit: (fn: (s: Snapshot) => Snapshot, coalesce?: string, mergeAlways?: boolean) => void;
   addAnnotation: (a: Annotation) => void;
   updateAnnotations: (ids: string[], fn: (a: Annotation) => Annotation, coalesce?: string) => void;
   removeAnnotations: (ids: string[]) => void;
@@ -58,11 +75,16 @@ type Actions = {
   markSaved: (path?: string | null) => void;
   setDialog: (d: DialogKind) => void;
   showToast: (msg: string) => void;
+  setPixelSel: (p: PixelSel | null) => void;
+  setPaintPrefs: (p: Partial<PaintPrefs>) => void;
+  setActiveSlot: (n: 1 | 2) => void;
+  setPointer: (p: { x: number; y: number } | null) => void;
+  setWandSel: (sel: Uint8Array | null) => void;
 };
 
 export type Store = State & Actions;
 
-const snap = (s: State): Snapshot => ({ transforms: s.transforms, annotations: s.annotations });
+const snap = (s: State): Snapshot => ({ transforms: s.transforms, annotations: s.annotations, mask: s.mask, matte: s.matte });
 
 /** Transforms used for on-screen display (no crop while the crop tool is active). */
 export const displayTransforms = (s: State): Transforms =>
@@ -72,15 +94,24 @@ let toastTimer: number | undefined;
 let lastCoalesce: { key: string; at: number } | null = null;
 /** State at the last load/export/copy. Undo restores the same objects, so identity tells if anything changed. */
 let clean: Snapshot | null = null;
-const isDirty = (x: Snapshot) => !clean || x.transforms !== clean.transforms || x.annotations !== clean.annotations;
+const isDirty = (x: Snapshot) => !clean || x.transforms !== clean.transforms || x.annotations !== clean.annotations
+  || x.mask !== clean.mask || x.matte !== clean.matte;
 
 export const useStore = create<Store>((set, get) => ({
   doc: null,
   transforms: emptyTransforms(),
   annotations: [],
+  mask: null,
+  matte: null,
+  wandSel: null,
   selection: [],
   tool: 'select',
   toolStyles: loadToolStyles(),
+  pixelSel: null,
+  ...loadPaintPrefs(),
+  activeSlot: 1,
+  prevTool: 'select',
+  pointer: null,
   dirty: false,
   canUndo: false,
   canRedo: false,
@@ -98,8 +129,8 @@ export const useStore = create<Store>((set, get) => ({
   setDoc: (doc) => {
     history.clear();
     set({
-      doc, transforms: emptyTransforms(), annotations: [], selection: [], dirty: false,
-      canUndo: false, canRedo: false, cropDraft: null, editingTextId: null, stepSeq: 1,
+      doc, transforms: emptyTransforms(), annotations: [], mask: null, matte: null, wandSel: null, selection: [], dirty: false,
+      canUndo: false, canRedo: false, cropDraft: null, editingTextId: null, stepSeq: 1, pixelSel: null,
       savePath: null, tool: get().tool === 'crop' ? 'select' : get().tool,
     });
     clean = snap(get());
@@ -108,22 +139,25 @@ export const useStore = create<Store>((set, get) => ({
 
   closeDoc: () => {
     history.clear();
-    set({ doc: null, annotations: [], transforms: emptyTransforms(), selection: [], dirty: false,
-      canUndo: false, canRedo: false, cropDraft: null, editingTextId: null, savePath: null });
+    set({ doc: null, annotations: [], mask: null, matte: null, wandSel: null, transforms: emptyTransforms(), selection: [], dirty: false,
+      canUndo: false, canRedo: false, cropDraft: null, editingTextId: null, savePath: null, pixelSel: null });
   },
 
-  commit: (fn, coalesce) => {
+  commit: (fn, coalesce, mergeAlways) => {
     const s = get();
     const before = snap(s);
     const after = fn(before);
-    if (after.transforms === before.transforms && after.annotations === before.annotations) return;
+    if (after.transforms === before.transforms && after.annotations === before.annotations
+      && after.mask === before.mask && after.matte === before.matte) return;
     const now = performance.now();
-    const merge = coalesce && lastCoalesce?.key === coalesce && now - lastCoalesce.at < 1000 && history.canUndo;
+    const merge = coalesce && lastCoalesce?.key === coalesce && (mergeAlways || now - lastCoalesce.at < 1000) && history.canUndo;
     if (!merge) history.record(before);
     lastCoalesce = coalesce ? { key: coalesce, at: now } : null;
     const ids = new Set(after.annotations.map((a) => a.id));
+    const ps = s.pixelSel;
     set({ ...after, dirty: isDirty(after), canUndo: history.canUndo, canRedo: history.canRedo,
-      selection: s.selection.filter((id) => ids.has(id)) });
+      selection: s.selection.filter((id) => ids.has(id)),
+      pixelSel: ps?.kind === 'float' && !ids.has(ps.id) ? null : ps });
   },
 
   addAnnotation: (a) => get().commit((s) => ({ ...s, annotations: [...s.annotations, a] })),
@@ -153,7 +187,7 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     const prev = history.undo(snap(s));
     if (!prev) return;
-    set({ ...prev, dirty: isDirty(prev), canUndo: history.canUndo, canRedo: history.canRedo, selection: [], cropDraft: null });
+    set({ ...prev, dirty: isDirty(prev), canUndo: history.canUndo, canRedo: history.canRedo, selection: [], cropDraft: null, pixelSel: null });
     if (prev.transforms !== s.transforms) get().fit();
   },
 
@@ -161,22 +195,23 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     const next = history.redo(snap(s));
     if (!next) return;
-    set({ ...next, dirty: isDirty(next), canUndo: history.canUndo, canRedo: history.canRedo, selection: [], cropDraft: null });
+    set({ ...next, dirty: isDirty(next), canUndo: history.canUndo, canRedo: history.canRedo, selection: [], cropDraft: null, pixelSel: null });
     if (next.transforms !== s.transforms) get().fit();
   },
 
   setTool: (tool) => {
     const s = get();
     if (s.tool === tool) return;
+    const prevTool = tool === 'picker' ? s.tool : s.prevTool;
     if (tool === 'crop') {
       if (!s.doc) return;
       const crop = s.transforms.crop ?? { x: 0, y: 0, w: s.doc.naturalWidth, h: s.doc.naturalHeight };
-      set({ tool, cropDraft: { ...crop }, selection: [], editingTextId: null });
+      set({ tool, prevTool, cropDraft: { ...crop }, selection: [], editingTextId: null, pixelSel: null });
       get().fit();
       return;
     }
     const wasCrop = !!s.cropDraft;
-    set({ tool, cropDraft: null, selection: tool === 'select' ? s.selection : [] });
+    set({ tool, prevTool, cropDraft: null, selection: tool === 'select' ? s.selection : [], pixelSel: null });
     if (wasCrop) get().fit();
   },
 
@@ -194,8 +229,9 @@ export const useStore = create<Store>((set, get) => ({
       set({ toolStyles: styles });
       return;
     }
-    if (s.tool === 'select' || s.tool === 'crop') return;
-    const styles = { ...s.toolStyles, [s.tool]: { ...s.toolStyles[s.tool], ...patch } };
+    const key = styleKeyFor(s.tool);
+    if (!key) return;
+    const styles = { ...s.toolStyles, [key]: { ...s.toolStyles[key], ...patch } };
     saveToolStyles(styles);
     set({ toolStyles: styles });
   },
@@ -271,6 +307,17 @@ export const useStore = create<Store>((set, get) => ({
     return { dirty: false, savePath: path === undefined ? s.savePath : path };
   }),
   setDialog: (dialog) => set({ dialog }),
+  setPixelSel: (pixelSel) => set({ pixelSel }),
+  setPaintPrefs: (p) => {
+    set(p);
+    const s = get();
+    const out = {} as Record<string, unknown>;
+    for (const k of Object.keys(DEFAULT_PAINT_PREFS)) out[k] = s[k as keyof PaintPrefs];
+    savePaintPrefs(out as PaintPrefs);
+  },
+  setActiveSlot: (activeSlot) => set({ activeSlot }),
+  setPointer: (pointer) => set({ pointer }),
+  setWandSel: (wandSel) => set({ wandSel }),
   showToast: (msg) => {
     window.clearTimeout(toastTimer);
     set({ toast: msg });
