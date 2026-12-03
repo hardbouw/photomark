@@ -11,6 +11,11 @@ import { EditColorsDialog } from '../Colors';
 import { NewImageDialog } from '../NewImageDialog';
 import { ExportDialog } from '../ExportDialog';
 import { ResizeDialog } from '../ResizeDialog';
+import { CanvasSizeDialog } from '../CanvasSizeDialog';
+import { SignatureDialog } from '../SignatureDialog';
+import { AdjustSliders, resetAdjust } from '../AdjustPanel';
+import { FormKindPicker } from '../OptionsBar';
+import { aiCutout } from '../../canvas/aiCutout';
 import { removeBackground } from '../../canvas/transparencyActions';
 import { loadExportSettings } from '../../io/export';
 import { pickImage, shareResult } from '../../io/mobile';
@@ -32,6 +37,8 @@ const M = {
   grid: svg(<path d="M3 3h14v14H3ZM3 7.7h14M3 12.3h14M7.7 3v14M12.3 3v14" />),
   fit: svg(<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />),
   close: svg(<path d="m5 5 10 10M15 5 5 15" />),
+  up: svg(<path d="m5 12.5 5-5 5 5" />),
+  down: svg(<path d="m5 7.5 5 5 5-5" />),
 };
 
 type TabId = 'draw' | 'shapes' | 'annotate' | 'select' | 'image';
@@ -45,12 +52,12 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
 const TAB_TOOLS: Record<Exclude<TabId, 'image'>, ToolId[]> = {
   draw: ['pen', 'pencil', 'highlighter', 'eraser', 'bucket', 'picker'],
   shapes: ['line', 'rect', 'ellipse', 'shape'],
-  annotate: ['arrow', 'text', 'step', 'callout', 'blur', 'pixelate', 'redact'],
+  annotate: ['arrow', 'text', 'form', 'step', 'callout', 'blur', 'pixelate', 'redact'],
   select: ['select', 'rect-select', 'free-select', 'crop', 'wand', 'mask-eraser'],
 };
 const TOOL_LABEL: Partial<Record<ToolId, string>> = {
   pen: 'Brush', pencil: 'Pencil', highlighter: 'Marker', eraser: 'Eraser', bucket: 'Fill', picker: 'Pick colour',
-  line: 'Line', rect: 'Rectangle', ellipse: 'Oval', shape: 'Shape', arrow: 'Arrow', text: 'Text', step: 'Number',
+  form: 'Fill in form', line: 'Line', rect: 'Rectangle', ellipse: 'Oval', shape: 'Shape', arrow: 'Arrow', text: 'Text', step: 'Number',
   callout: 'Callout', blur: 'Blur', pixelate: 'Pixelate', redact: 'Redact', select: 'Move objects',
   'rect-select': 'Select area', 'free-select': 'Free select', crop: 'Crop', wand: 'Magic wand', 'mask-eraser': 'Erase to transparent',
 };
@@ -174,6 +181,7 @@ function ToolExtras() {
       </div>
     );
   }
+  if (tool === 'form') return <FormKindPicker chips />;
   if (tool === 'shape') {
     return (
       <div className="m-chips">
@@ -185,6 +193,21 @@ function ToolExtras() {
     );
   }
   return null;
+}
+
+/** Photo adjustments in the bottom sheet, so the image stays visible above while sliding. */
+function AdjustSheet() {
+  const any = useStore((s) => !!s.adjust);
+  return (
+    <div className="m-sheet m-adjust">
+      <div className="m-sheet-head">
+        <button className="m-text-btn" disabled={!any} onClick={resetAdjust}>Reset</button>
+        <span>Adjust</span>
+        <button className="m-text-btn primary" onClick={() => st().setDialog(null)}>Done</button>
+      </div>
+      <AdjustSliders />
+    </div>
+  );
 }
 
 function Sheet({ onClose }: { onClose: () => void }) {
@@ -212,14 +235,17 @@ function Tray({ tab, onToggleSheet }: { tab: TabId; onToggleSheet: () => void })
       <button className="m-tool labelled" onClick={fn}>{icon}<span>{label}</span></button>
     );
     return (
-      <div className="m-tray">
+      <div className="m-tray m-image-grid">
         {act(Icon.rotateLeft, 'Left', () => run('rotate-left'))}
         {act(Icon.rotateRight, 'Right', () => run('rotate-right'))}
         {act(Icon.flipH, 'Flip', () => run('flip-h'))}
         {act(Icon.flipV, 'Flip', () => run('flip-v'))}
         {act(Icon.crop, 'Crop', () => run('crop'))}
+        {act(Icon.adjust, 'Adjust', () => st().setDialog('adjust'))}
         {act(Icon.resize, 'Resize', () => run('resize'))}
-        {act(Icon.removeBg, 'Cut out', () => removeBackground())}
+        {act(Icon.canvasGrow, 'Canvas', () => run('canvas-size'))}
+        {act(Icon.aiCutout, 'AI cut-out', () => aiCutout())}
+        {act(Icon.removeBg, 'Remove bg', () => removeBackground())}
       </div>
     );
   }
@@ -268,6 +294,16 @@ function Toast() {
   return toast ? <div className="m-toast">{toast}</div> : null;
 }
 
+type Bars = { top: boolean; bottom: boolean };
+const BARS_KEY = 'photomark.mobileBars.v1';
+function loadBars(): Bars {
+  try {
+    return { top: true, bottom: true, ...JSON.parse(localStorage.getItem(BARS_KEY) ?? '{}') };
+  } catch {
+    return { top: true, bottom: true };
+  }
+}
+
 export function MobileApp() {
   const doc = useStore((s) => s.doc);
   const dialog = useStore((s) => s.dialog);
@@ -276,6 +312,32 @@ export function MobileApp() {
   const [menu, setMenu] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [tab, setTab] = useState<TabId>(() => tabOf(st().tool));
+  const [bars, setBars] = useState<Bars>(loadBars);
+
+  // The image fills the screen: no margin around it, and small images are enlarged to fit.
+  useEffect(() => {
+    useStore.setState({ fitPadding: 0, fitFill: true });
+    st().fit();
+  }, []);
+
+  const adjusting = dialog === 'adjust';
+  // The adjust sheet swaps in for the tool bars: fit the photo into the space that is left, and back.
+  useEffect(() => {
+    if (!doc) return;
+    const t = setTimeout(() => st().fit(), 80);
+    return () => clearTimeout(t);
+  }, [adjusting]);
+
+  const toggleBar = (which: keyof Bars) => {
+    const next = { ...bars, [which]: !bars[which] };
+    setBars(next);
+    try {
+      localStorage.setItem(BARS_KEY, JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+    setTimeout(() => st().fit(), 80); // after the canvas has its new size
+  };
 
   // Start on the brush the first time, since 'move objects' does nothing on an empty image.
   useEffect(() => {
@@ -295,19 +357,30 @@ export function MobileApp() {
 
   return (
     <div className="m-app">
-      <TopBar onMenu={() => setMenu(true)} />
+      {(bars.top || !doc) && <TopBar onMenu={() => setMenu(true)} />}
       <main className="m-canvas">
         {doc ? <EditorStage /> : <Empty />}
+        {doc && (
+          <>
+            <button className="m-bar-toggle top" aria-label={bars.top ? 'Hide top bar' : 'Show top bar'}
+              onClick={() => toggleBar('top')}>{bars.top ? M.up : M.down}</button>
+            <button className="m-bar-toggle bottom" aria-label={bars.bottom ? 'Hide tool bars' : 'Show tool bars'}
+              onClick={() => toggleBar('bottom')}>{bars.bottom ? M.down : M.up}</button>
+          </>
+        )}
         <Toast />
       </main>
-      {doc && showSheet && <Sheet onClose={() => setSheet(false)} />}
-      {doc && <Tray tab={tab} onToggleSheet={() => setSheet((v) => !v)} />}
-      {doc && <Tabs tab={tab} onTab={onTab} />}
+      {doc && adjusting && <AdjustSheet />}
+      {doc && !adjusting && bars.bottom && showSheet && <Sheet onClose={() => setSheet(false)} />}
+      {doc && bars.bottom && !adjusting && <Tray tab={tab} onToggleSheet={() => setSheet((v) => !v)} />}
+      {doc && bars.bottom && !adjusting && <Tabs tab={tab} onTab={onTab} />}
       {menu && <Drawer onClose={() => setMenu(false)} />}
       {dialog === 'export' && doc && <ExportDialog />}
       {dialog === 'resize' && doc && <ResizeDialog />}
       {dialog === 'colors' && <EditColorsDialog />}
       {dialog === 'new' && <NewImageDialog />}
+      {dialog === 'canvas' && doc && <CanvasSizeDialog />}
+      {dialog === 'signature' && <SignatureDialog />}
     </div>
   );
 }

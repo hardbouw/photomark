@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import {
-  type AlphaMask, type Annotation, type Doc, type Rect, type SelShape, type Snapshot, type Style, type Transforms,
+  type Adjustments, type AlphaMask, type Annotation, type Doc, type Rect, type SelShape, type Snapshot, type Style, type Transforms,
   emptyTransforms, outputSize,
 } from './model';
 import { History } from './history';
@@ -10,7 +10,7 @@ import {
 
 export const history = new History();
 
-export type DialogKind = 'export' | 'resize' | 'colors' | 'new' | null;
+export type DialogKind = 'export' | 'resize' | 'colors' | 'new' | 'adjust' | 'canvas' | 'signature' | null;
 
 /**
  * Paint-style pixel selection. An outline marks pixels; lifting it (move, nudge, rotate…) turns
@@ -26,6 +26,10 @@ type State = PaintPrefs & {
   annotations: Annotation[];
   mask: AlphaMask | null;
   matte: string | null;
+  adjust: Adjustments | null;
+  /** Margin (screen px) around the image when fitting it to the view. */
+  fitPadding: number;
+  fitFill: boolean; // fit may enlarge small images to fill the view (phone layout)
   wandSel: Uint8Array | null; // magic-wand selection at mask resolution (1 = selected)
   selection: string[];
   tool: ToolId;
@@ -84,7 +88,7 @@ type Actions = {
 
 export type Store = State & Actions;
 
-const snap = (s: State): Snapshot => ({ transforms: s.transforms, annotations: s.annotations, mask: s.mask, matte: s.matte });
+const snap = (s: State): Snapshot => ({ transforms: s.transforms, annotations: s.annotations, mask: s.mask, matte: s.matte, adjust: s.adjust });
 
 /** Transforms used for on-screen display (no crop while the crop tool is active). */
 export const displayTransforms = (s: State): Transforms =>
@@ -95,7 +99,7 @@ let lastCoalesce: { key: string; at: number } | null = null;
 /** State at the last load/export/copy. Undo restores the same objects, so identity tells if anything changed. */
 let clean: Snapshot | null = null;
 const isDirty = (x: Snapshot) => !clean || x.transforms !== clean.transforms || x.annotations !== clean.annotations
-  || x.mask !== clean.mask || x.matte !== clean.matte;
+  || x.mask !== clean.mask || x.matte !== clean.matte || x.adjust !== clean.adjust;
 
 export const useStore = create<Store>((set, get) => ({
   doc: null,
@@ -103,6 +107,9 @@ export const useStore = create<Store>((set, get) => ({
   annotations: [],
   mask: null,
   matte: null,
+  adjust: null,
+  fitPadding: 32,
+  fitFill: false,
   wandSel: null,
   selection: [],
   tool: 'select',
@@ -129,7 +136,7 @@ export const useStore = create<Store>((set, get) => ({
   setDoc: (doc) => {
     history.clear();
     set({
-      doc, transforms: emptyTransforms(), annotations: [], mask: null, matte: null, wandSel: null, selection: [], dirty: false,
+      doc, transforms: emptyTransforms(), annotations: [], mask: null, matte: null, adjust: null, wandSel: null, selection: [], dirty: false,
       canUndo: false, canRedo: false, cropDraft: null, editingTextId: null, stepSeq: 1, pixelSel: null,
       savePath: null, tool: get().tool === 'crop' ? 'select' : get().tool,
     });
@@ -139,7 +146,7 @@ export const useStore = create<Store>((set, get) => ({
 
   closeDoc: () => {
     history.clear();
-    set({ doc: null, annotations: [], mask: null, matte: null, wandSel: null, transforms: emptyTransforms(), selection: [], dirty: false,
+    set({ doc: null, annotations: [], mask: null, matte: null, adjust: null, wandSel: null, transforms: emptyTransforms(), selection: [], dirty: false,
       canUndo: false, canRedo: false, cropDraft: null, editingTextId: null, savePath: null, pixelSel: null });
   },
 
@@ -148,7 +155,7 @@ export const useStore = create<Store>((set, get) => ({
     const before = snap(s);
     const after = fn(before);
     if (after.transforms === before.transforms && after.annotations === before.annotations
-      && after.mask === before.mask && after.matte === before.matte) return;
+      && after.mask === before.mask && after.matte === before.matte && after.adjust === before.adjust) return;
     const now = performance.now();
     const merge = coalesce && lastCoalesce?.key === coalesce && (mergeAlways || now - lastCoalesce.at < 1000) && history.canUndo;
     if (!merge) history.record(before);
@@ -259,8 +266,8 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     if (!s.doc) return;
     const { w, h } = outputSize(s.doc, displayTransforms(s));
-    const pad = 32;
-    const z = Math.min((s.viewport.w - pad * 2) / w, (s.viewport.h - pad * 2) / h, 1);
+    const pad = s.fitPadding;
+    const z = Math.min((s.viewport.w - pad * 2) / w, (s.viewport.h - pad * 2) / h, s.fitFill ? Infinity : 1);
     const zoom = Math.max(0.02, z);
     set({ zoom, pan: { x: (s.viewport.w - w * zoom) / 2, y: (s.viewport.h - h * zoom) / 2 } });
   },

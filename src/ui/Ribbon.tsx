@@ -10,6 +10,8 @@ import { Icon, brushIcon, shapeIcon } from './icons';
 import { Dropdown, MenuItem, MenuSep, keepFocus, useCloseMenu } from './Menu';
 import { ColorsGroup } from './Colors';
 import { clearTransparency, removeBackground, setMatte } from '../canvas/transparencyActions';
+import { aiCutout } from '../canvas/aiCutout';
+import { FORM_KINDS } from '../tools/form';
 
 const st = () => useStore.getState();
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -111,6 +113,7 @@ function ImageGroup() {
   const off = useStore((s) => !s.doc);
   const hasSel = useStore((s) => !!s.pixelSel);
   const transparent = useStore((s) => s.transparentSel);
+  const adjustOn = useStore((s) => !!s.adjust || s.dialog === 'adjust');
   const free = tool === 'free-select';
   const selActive = isSelectTool(tool);
   return (
@@ -143,6 +146,12 @@ function ImageGroup() {
         <button className={`rb ${tool === 'crop' ? 'on' : ''}`} disabled={off} onMouseDown={keepFocus}
           title={hasSel ? `Crop to selection (${K('⇧⌘X')})` : 'Crop (C)'} onClick={() => run('crop')}>{Icon.crop}</button>
         <button className="rb" disabled={off} onMouseDown={keepFocus} title={`Resize (${K('⌥⌘I')})`} onClick={() => run('resize')}>{Icon.resize}</button>
+      </div>
+      <div className="col">
+        <button className={`rb ${adjustOn ? 'on' : ''}`} disabled={off} onMouseDown={keepFocus}
+          title={`Adjust — brightness, contrast, exposure, warmth… (${K('⇧⌘A')})`} onClick={() => run('adjust')}>{Icon.adjust}</button>
+        <button className="rb" disabled={off} onMouseDown={keepFocus} title={`Canvas size — add space around the image (${K('⌥⌘C')})`}
+          onClick={() => run('canvas-size')}>{Icon.canvasGrow}</button>
       </div>
       <div className="col">
         <Dropdown className="mini" disabled={off} trigger={Icon.rotate} title="Rotate">
@@ -184,6 +193,7 @@ function TransparencyGroup() {
       <Dropdown className={`big ${hasMask ? 'on' : ''}`} disabled={off} trigger={Icon.removeBg}
         title="Remove background — makes the plain background around the subject transparent" split={() => removeBackground()}>
         <MenuItem icon={Icon.removeBg} label="Remove background" onSelect={() => removeBackground()} />
+        <MenuItem icon={Icon.aiCutout} label="AI cut-out (keep the subject)" shortcut={K('⌥⇧⌘B')} onSelect={() => aiCutout()} />
         <MenuItem label="Re-detect background colour" disabled={!hasMask} onSelect={() => removeBackground({ redetect: true })} />
         <MenuItem label="Remove Colour 2 instead" onSelect={() => removeBackground({ bg: st().bgColor })} />
         <MenuItem icon={Icon.trash} label="Clear transparency" disabled={!hasMask} onSelect={() => clearTransparency()} />
@@ -303,6 +313,30 @@ function AnnotateGroup() {
   );
 }
 
+function FormGroup() {
+  const tool = useStore((s) => s.tool);
+  const kind = useStore((s) => s.formKind);
+  const off = useStore((s) => !s.doc);
+  const on = tool === 'form';
+  const cur = FORM_KINDS.find((k) => k.id === kind)!;
+  return (
+    <Group label="Form">
+      <Dropdown className={`big ${on ? 'on' : ''}`} disabled={off} trigger={Icon.form}
+        title={`Fill in form: ${cur.label} (O)`} split={() => st().setTool('form')}>
+        {FORM_KINDS.map((k) => (
+          <MenuItem key={k.id} icon={<span className="form-glyph">{k.glyph}</span>} label={k.label}
+            checked={(on && kind === k.id) || undefined} onSelect={() => {
+              st().setPaintPrefs({ formKind: k.id });
+              st().setTool('form');
+            }} />
+        ))}
+        <MenuSep />
+        <MenuItem label="Draw signature…" onSelect={() => st().setDialog('signature')} />
+      </Dropdown>
+    </Group>
+  );
+}
+
 function SizeGroup() {
   const target = useStore((s) => {
     const sel = s.annotations.filter((a) => s.selection.includes(a.id));
@@ -335,6 +369,7 @@ export function Ribbon() {
       <BrushesGroup />
       <ShapesGroup />
       <AnnotateGroup />
+      <FormGroup />
       <SizeGroup />
       <Group label="Colours" className="colors-group">
         <ColorsGroup />

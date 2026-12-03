@@ -11,6 +11,7 @@ import {
   moveSelectionBy, pasteIntoImage, selectAllPixels, transformSelection,
 } from './canvas/pixels';
 import { clearTransparency, removeBackground, wandDelete } from './canvas/transparencyActions';
+import { aiCutout } from './canvas/aiCutout';
 
 export type CommandId =
   | 'open' | 'paste-image' | 'save' | 'save-as' | 'copy-result' | 'close-image' | 'quit'
@@ -19,7 +20,7 @@ export type CommandId =
   | 'crop' | 'resize' | 'rotate-left' | 'rotate-right' | 'flip-h' | 'flip-v'
   | 'zoom-fit' | 'zoom-100' | 'zoom-in' | 'zoom-out'
   | 'new-image' | 'rotate-180' | 'toggle-grid' | 'toggle-rulers' | 'toggle-status' | 'fullscreen' | 'edit-colors'
-  | 'remove-background' | 'clear-transparency';
+  | 'remove-background' | 'clear-transparency' | 'ai-cutout' | 'adjust' | 'canvas-size';
 
 const st = () => useStore.getState();
 
@@ -180,6 +181,12 @@ export async function run(cmd: CommandId) {
       return s.doc && removeBackground();
     case 'clear-transparency':
       return clearTransparency();
+    case 'ai-cutout':
+      return s.doc && aiCutout();
+    case 'adjust':
+      return s.doc && s.setDialog(s.dialog === 'adjust' ? null : 'adjust');
+    case 'canvas-size':
+      return s.doc && s.setDialog('canvas');
     case 'delete':
       if (isTyping()) return;
       if (s.pixelSel) return deleteSelection();
@@ -263,7 +270,17 @@ export function handleKeyDown(e: KeyboardEvent) {
     };
     if (k === 'b' && e.shiftKey) {
       e.preventDefault();
-      run('remove-background');
+      run(e.altKey ? 'ai-cutout' : 'remove-background');
+      return;
+    }
+    if (k === 'a' && e.shiftKey) {
+      e.preventDefault();
+      run('adjust');
+      return;
+    }
+    if (k === 'c' && e.altKey) {
+      e.preventDefault();
+      run('canvas-size');
       return;
     }
     if (k === 'c' && e.shiftKey) {

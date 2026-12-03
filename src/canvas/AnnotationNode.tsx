@@ -5,6 +5,8 @@ import type { Annotation, Doc } from '../doc/model';
 import { contrastColor } from '../tools/tools';
 import { measureTextHeight } from './geometry';
 import { type EffectKind, effectCanvas } from './effects';
+import { adjusted } from './adjust';
+import { useStore } from '../doc/store';
 import { paintBrush, traceShape } from './shapes';
 
 type Props = {
@@ -274,9 +276,10 @@ function RegionEffect({ a, doc, common, zoom }: { a: Annotation; doc: Doc; commo
   const strength = (kind === 'blur' ? a.style.blurStrength : a.style.pixelSize) * doc.unit; // original px
   const valid = iw > 0.5 && ih > 0.5;
 
+  const adjust = useStore((s) => s.adjust);
   const processed = useMemo(
-    () => (valid ? effectCanvas(doc.preview, ix * ps, iy * ps, iw * ps, ih * ps, kind, strength * ps) : null),
-    [valid, doc.preview, ix, iy, iw, ih, ps, kind, strength],
+    () => (valid ? effectCanvas(adjusted(doc.preview, adjust), ix * ps, iy * ps, iw * ps, ih * ps, kind, strength * ps) : null),
+    [valid, doc.preview, adjust, ix, iy, iw, ih, ps, kind, strength],
   );
 
   return (

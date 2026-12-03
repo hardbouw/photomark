@@ -13,6 +13,9 @@ import { NewImageDialog } from './ui/NewImageDialog';
 import { EmptyState } from './ui/EmptyState';
 import { ExportDialog } from './ui/ExportDialog';
 import { ResizeDialog } from './ui/ResizeDialog';
+import { AdjustDialog } from './ui/AdjustPanel';
+import { CanvasSizeDialog } from './ui/CanvasSizeDialog';
+import { SignatureDialog } from './ui/SignatureDialog';
 import { type CommandId, confirmDiscard, handleKeyDown, isTextEntry, run } from './commands';
 import { handlePasteEvent, loadBlob, loadPath } from './io/import';
 import { isTauri } from './io/native';
@@ -141,6 +144,9 @@ export default function App() {
       {dialog === 'resize' && doc && <ResizeDialog />}
       {dialog === 'colors' && <EditColorsDialog />}
       {dialog === 'new' && <NewImageDialog />}
+      {dialog === 'adjust' && doc && <AdjustDialog />}
+      {dialog === 'canvas' && doc && <CanvasSizeDialog />}
+      {dialog === 'signature' && <SignatureDialog />}
     </div>
   );
 }

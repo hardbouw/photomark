@@ -9,7 +9,8 @@ import { isTauri, nativeEncodeWebp, nativeWriteClipboardPng } from './native';
 import { isAndroid, saveToGallery } from './mobile';
 
 export type Format = 'png' | 'jpeg' | 'webp';
-export type ExportSettings = { format: Format; quality: number };
+/** `scale` (0–1, export only, not remembered) shrinks the output, e.g. 0.5 for half size. */
+export type ExportSettings = { format: Format; quality: number; scale?: number };
 
 const SETTINGS_KEY = 'photomark.export.v1';
 const MAX_CANVAS_AREA = 268_435_456; // WebKit (macOS) canvas area limit
@@ -22,7 +23,7 @@ export function loadExportSettings(): ExportSettings {
   }
 }
 export function saveExportSettings(s: ExportSettings) {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ format: s.format, quality: s.quality }));
 }
 
 export const extFor = (f: Format) => (f === 'jpeg' ? 'jpg' : f);
@@ -54,7 +55,7 @@ export async function prepare(): Promise<boolean> {
  * Renders the final image at full resolution from the ORIGINAL bitmap, never the preview.
  * Blur/pixelate regions are re-filtered from original pixels and baked into the output.
  */
-export async function renderOutput(opaque = false): Promise<HTMLCanvasElement> {
+export async function renderOutput(opaque = false, scale = 1): Promise<HTMLCanvasElement> {
   const s = useStore.getState();
   const doc = s.doc!;
   const content = refs.content;
@@ -89,8 +90,9 @@ export async function renderOutput(opaque = false): Promise<HTMLCanvasElement> {
       ctx.fillRect(0, 0, w, h);
       ctx.drawImage(rendered, 0, 0);
     }
-    const r = s.transforms.resize;
-    if (r && (r.w !== w || r.h !== h)) out = resample(out, r.w, r.h);
+    const r = s.transforms.resize ?? { w, h };
+    const tw = Math.max(1, Math.round(r.w * Math.min(1, scale))), th = Math.max(1, Math.round(r.h * Math.min(1, scale)));
+    if (tw !== w || th !== h) out = resample(out, tw, th);
     return out;
   } finally {
     stage.destroy();
@@ -126,7 +128,7 @@ function toBlob(c: HTMLCanvasElement, type: string, quality?: number): Promise<B
 }
 
 export async function encode(settings: ExportSettings): Promise<Uint8Array> {
-  const canvas = await renderOutput(settings.format === 'jpeg');
+  const canvas = await renderOutput(settings.format === 'jpeg', settings.scale ?? 1);
   const q = settings.quality / 100;
   if (settings.format === 'webp') {
     const b = await toBlob(canvas, 'image/webp', q);

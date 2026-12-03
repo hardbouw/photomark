@@ -42,7 +42,7 @@ Builds the Fedora x86_64 package in a Fedora container (needs Docker): the `.rpm
 
 ### Android
 
-The Android app is the same editor with a phone layout (`src/ui/mobile/`): tool tabs at the bottom, an options sheet, two-finger pinch to zoom and pan, and Save to gallery (`Pictures/PhotoMark`) and Share instead of file dialogs and the clipboard. It needs Android 10 or newer.
+The Android app is the same editor with a phone layout (`src/ui/mobile/`): tool tabs at the bottom, an options sheet, two-finger pinch to zoom and pan, an edge-to-edge canvas whose top and bottom bars can be hidden (the round arrow buttons), and Save to gallery (`Pictures/PhotoMark`) and Share instead of file dialogs and the clipboard. It needs Android 10 or newer.
 
 Building needs Android Studio's SDK and NDK, and Rust's Android targets (`rustup target add aarch64-linux-android armv7-linux-androideabi`):
 
@@ -84,6 +84,9 @@ The signed APK is written to `src-tauri/gen/android/app/build/outputs/apk/univer
 | Z | Magnifier (⌥/right-click zooms out) | ⌘G / ⌘R | Gridlines / Rulers |
 | W | Magic wand | Esc | Clear the wand selection |
 | M | Transparency eraser | [ / ] | Transparency eraser size |
+| O | Fill in form (tick, cross, dot, date, text, signature) | ⇧⌘A | Adjust (brightness, contrast…) |
+| | | ⌥⌘C | Canvas size |
+| | | ⌥⇧⌘B | AI cut-out |
 
 Selections work like Microsoft Paint: drag inside a selection to move it (⌥-drag moves a copy), drag its handles to stretch or rotate the selected pixels (hold ⇧ on a corner handle to keep the proportions), ⌫ fills it with the background colour (Colour 2), Esc / Enter / clicking outside places it. With a selection active, Rotate and Flip apply to the selection. *Transparent selection* (Selection menu, or the options bar while a selection tool is active) leaves background-coloured pixels out when moving or pasting; near matches count too, so off-white scans and JPEGs key out cleanly.
 
@@ -95,7 +98,15 @@ Ported from Toolify's Image Preparer:
 - **Magic wand** (W): click to select connected similar colour, ⌥-click to subtract, ⌫ makes the selection transparent.
 - **Transparency eraser** (M): drag to erase to transparency, with size, hardness and a round or square tip. *Restore* (or ⌥-drag) brings pixels back.
 - Edge pixels are decontaminated so the old background doesn't tint them. Transparent areas show a checkerboard. *Output background* chooses between a transparent PNG/WebP and a Colour 2 fill. JPEG always gets a fill.
-- Image Preparer's *Make transparent with AI* (remove.bg) is not included: it needs a paid API key and a server.
+- **AI cut-out** (Transparency menu, Image → AI Cut-out, or the phone's Image tab) keeps the main subject and removes everything else, on busy backgrounds too. It runs the small U²-Net model (`public/models/u2netp.onnx`, 4.6 MB) through onnxruntime-web on the device: no account, no internet, the photo never leaves the machine. Touch it up with the transparency eraser.
+
+### Adjust, canvas size, form filling and export size
+
+- **Adjust** (Image group): exposure, brightness, contrast, highlights, shadows, saturation, vibrance, warmth, tint and sharpness. The panel stays beside the image; double-click a slider to reset it. Adjustments are non-destructive and applied to the full-resolution original on export.
+- **Canvas size**: add space around the image on all sides, per side (left, right, top, bottom), or to a new total size with an anchor. Fill the new area with white, Colour 2, transparency, or *Smart fill*, which stretches and blurs the image's edges outward. Negative numbers trim. The dialog always shows the original image size.
+- **Fill in form** (O): tap to place a tick, cross, dot or today's date centred on the box, type text, or stamp your signature (drawn once, kept on the device). Colour, font and size follow the Text style.
+- **Export** can save smaller copies: full size, 75 %, 50 %, 25 % or a custom width.
+- AI *generative expand* (inventing new picture content around the photo) is not included: it needs a cloud image model, an API key and an upload of the photo.
 
 Shift snaps lines and arrows to 45°, makes rectangles square and ellipses round, and makes the highlighter draw a straight line.
 

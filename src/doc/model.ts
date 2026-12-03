@@ -8,7 +8,34 @@ export type Transforms = {
   flipH: boolean;
   flipV: boolean;
   resize: { w: number; h: number } | null; // output px, applied on export
+  /**
+   * What fills canvas area outside the image when the crop rect extends past it (Canvas size):
+   * a CSS colour, 'smart' (the image's edges stretched and blurred outward), or null (transparent).
+   */
+  canvasFill: string | null;
 };
+
+/** Photo adjustments, each −100…100 (0 = unchanged) except sharpness 0…100. */
+export type Adjustments = {
+  exposure: number;
+  brightness: number;
+  contrast: number;
+  highlights: number;
+  shadows: number;
+  saturation: number;
+  vibrance: number;
+  warmth: number;
+  tint: number;
+  sharpness: number;
+};
+
+export const NEUTRAL_ADJUST: Adjustments = {
+  exposure: 0, brightness: 0, contrast: 0, highlights: 0, shadows: 0,
+  saturation: 0, vibrance: 0, warmth: 0, tint: 0, sharpness: 0,
+};
+
+export const isNeutral = (a: Adjustments | null | undefined) =>
+  !a || (Object.keys(NEUTRAL_ADJUST) as (keyof Adjustments)[]).every((k) => !a[k]);
 
 export type AnnotationType =
   | 'arrow' | 'line' | 'rect' | 'ellipse' | 'text' | 'pen' | 'highlighter'
@@ -103,6 +130,7 @@ export type AlphaMask = {
   bg: string; // colour being removed (also used to clean colour spill from soft edges)
   tolerance: number; // 1–160
   feather: number; // 0–24 preview px
+  ai?: boolean; // made by the AI cut-out (no single backdrop colour to clean from edges)
 };
 
 export type Snapshot = {
@@ -110,6 +138,7 @@ export type Snapshot = {
   annotations: Annotation[];
   mask: AlphaMask | null;
   matte: string | null; // solid colour under transparent areas on export (null = keep transparent)
+  adjust: Adjustments | null; // photo adjustments of the base image (null = none)
 };
 
 export const emptyTransforms = (): Transforms => ({
@@ -118,7 +147,14 @@ export const emptyTransforms = (): Transforms => ({
   flipH: false,
   flipV: false,
   resize: null,
+  canvasFill: '#ffffff',
 });
+
+/** True when the canvas (crop rect) reaches outside the image, i.e. Canvas size added area. */
+export function isExpanded(doc: Doc, t: Transforms): boolean {
+  const c = t.crop;
+  return !!c && (c.x < 0 || c.y < 0 || c.x + c.w > doc.naturalWidth || c.y + c.h > doc.naturalHeight);
+}
 
 /** Size of the image after crop + rotation (before resize). */
 export function outputSize(doc: Doc, t: Transforms): { w: number; h: number } {

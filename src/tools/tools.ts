@@ -1,8 +1,9 @@
 import type { AnnotationType, BrushKind, ShapeKind, Style } from '../doc/model';
+import type { FormKind } from './form';
 
 /** Tools that create bitmaps or act on pixels rather than drawing one annotation of their own type. */
 export type PixelToolId = 'rect-select' | 'free-select' | 'bucket' | 'picker' | 'wand' | 'mask-eraser';
-export type ToolId = 'select' | 'crop' | 'magnifier' | 'pencil' | PixelToolId | Exclude<AnnotationType, 'patch' | 'area'>;
+export type ToolId = 'select' | 'crop' | 'magnifier' | 'pencil' | 'form' | PixelToolId | Exclude<AnnotationType, 'patch' | 'area'>;
 /** Keys of the remembered per-tool styles. */
 export type StyleKey = AnnotationType | 'bucket' | 'pencil';
 
@@ -12,6 +13,7 @@ export const isSelectTool = (t: ToolId) => t === 'rect-select' || t === 'free-se
 export function styleKeyFor(t: ToolId): StyleKey | null {
   if (t === 'select' || t === 'crop' || t === 'rect-select' || t === 'free-select' || t === 'picker' || t === 'magnifier'
     || t === 'wand' || t === 'mask-eraser') return null;
+  if (t === 'form') return 'text'; // stamps are text: colour, font and size follow the Text style
   return t;
 }
 
@@ -42,6 +44,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'wand', key: 'w', label: 'Magic wand', icon: '✦', hint: 'Click to select similar connected colour · ⌥-click removes from the selection · ⌫ makes it transparent · Esc clears' },
   { id: 'mask-eraser', key: 'm', label: 'Transparency eraser', icon: '◍', hint: 'Drag to erase to transparency · ⌥-drag (or Restore) brings pixels back · [ ] change size' },
   { id: 'shape', key: 'u', label: 'Shape', icon: '△', hint: 'Drag to draw the shape · Shift keeps proportions' },
+  { id: 'form', key: 'o', label: 'Fill in form', icon: '☑', hint: 'Tap a box or line to place a tick, cross, dot, date, text or your signature' },
 ];
 
 export const SHAPES: { id: ShapeKind; label: string }[] = [
@@ -210,12 +213,13 @@ export type PaintPrefs = {
   eraserHardness: number; // 0–1
   eraserShape: 'circle' | 'square';
   eraserRestore: boolean;
+  formKind: FormKind;
 };
 export const DEFAULT_PAINT_PREFS: PaintPrefs = {
   bgColor: '#ffffff', transparentSel: false, customColors: [], shapeKind: 'triangle', brush: 'brush',
   showGrid: false, showRulers: false, showStatus: true,
   removeTolerance: 28, removeFeather: 2, wandTolerance: 28, eraserSize: 40, eraserHardness: 0.8,
-  eraserShape: 'circle', eraserRestore: false,
+  eraserShape: 'circle', eraserRestore: false, formKind: 'check',
 };
 export function loadPaintPrefs(): PaintPrefs {
   try {

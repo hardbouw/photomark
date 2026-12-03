@@ -2,9 +2,10 @@ import { useShallow } from 'zustand/react/shallow';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Konva from 'konva';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Transformer } from 'react-konva';
-import { type Annotation, type Rect as R, cropOrFull, isRegion, newId } from '../doc/model';
+import { type Annotation, type Rect as R, cropOrFull, isExpanded, isRegion, newId } from '../doc/model';
 import { displayTransforms, useStore } from '../doc/store';
 import { type ToolId, isSelectTool, styleKeyFor } from '../tools/tools';
+import { formText, loadSignature, signatureCanvas } from '../tools/form';
 import {
   bucketFill, floatAnnotation, liftSelection, makeSel, pointInSel, sampleColor, stampFloat,
 } from './pixels';
@@ -12,9 +13,11 @@ import { AnnotationNode, useStepNumbers } from './AnnotationNode';
 import { annotationTransform, contentPlacement, docToLayer, docToScreen, refs, uprightFrame } from './geometry';
 import { TextEditor } from './TextEditor';
 import { isTextEntry } from '../commands';
-import { blankMask, compositeRegion, hexToRgb, maskedPreview, previewPixels, primeMaskedPreview, selectionOverlay, stamp } from './transparency';
+import { blankMask, compositeRegion, maskedPreview, previewPixels, primeMaskedPreview, selectionOverlay, spillColour, stamp } from './transparency';
 import { wandClick } from './transparencyActions';
 import { isMobileLayout } from '../io/mobile';
+import { adjusted } from './adjust';
+import { outsideStrips, smartFill } from './canvasFill';
 import type { AlphaMask } from '../doc/model';
 
 type Pt = { x: number; y: number };
@@ -99,6 +102,7 @@ export function EditorStage() {
   const transforms = useStore(useShallow(displayTransforms));
   const mask = useStore((s) => s.mask);
   const matte = useStore((s) => s.matte);
+  const adjust = useStore((s) => s.adjust);
   const wandSel = useStore((s) => s.wandSel);
   const eraserSize = useStore((s) => s.eraserSize);
   const eraserShape = useStore((s) => s.eraserShape);
@@ -126,6 +130,9 @@ export function EditorStage() {
 
   const stepNumbers = useStepNumbers(annotations);
   const place = contentPlacement(doc, transforms);
+  const expanded = isExpanded(doc, transforms);
+  const frame = cropOrFull(doc, transforms);
+  const showChecker = (!!mask || (expanded && !transforms.canvasFill)) && !matte;
 
   // ── viewport size ────────────────────────────────────────────────
   useLayoutEffect(() => {
@@ -365,6 +372,50 @@ export function EditorStage() {
     return { id: newId(), type, x: at.x, y: at.y, ...frame, props, style };
   };
 
+  /** Form tool: a tick, cross, dot or date centred on the tap; typed text; or the saved signature. */
+  const placeFormStamp = (at: Pt, annotNode: Konva.Node | null | undefined) => {
+    const s = useStore.getState();
+    const kind = s.formKind;
+    const frame = uprightFrame(transforms);
+    // Doc-space offset of a local point (dx, dy) in an upright annotation frame.
+    const rad = (frame.rotation * Math.PI) / 180;
+    const local = (dx: number, dy: number) => {
+      const x = dx * frame.scaleX, y = dy * frame.scaleY;
+      return { x: x * Math.cos(rad) - y * Math.sin(rad), y: x * Math.sin(rad) + y * Math.cos(rad) };
+    };
+    if (kind === 'text') {
+      const existing = annotNode && s.annotations.find((a) => a.id === annotNode.id());
+      act.current = existing && (existing.type === 'text' || existing.type === 'callout')
+        ? { kind: 'text', a: existing, isNew: false }
+        : { kind: 'text', a: { ...newAnnotation('text', at), props: { text: '' } }, isNew: true };
+      return;
+    }
+    const style = s.toolStyles.text;
+    const fs = style.fontSize * doc.unit;
+    if (kind === 'signature') {
+      const sig = loadSignature();
+      if (!sig) {
+        s.setDialog('signature');
+        return;
+      }
+      const img = signatureCanvas(sig, fs * 2, style.stroke);
+      const o = local(-img.width / 2, -img.height / 2);
+      s.addAnnotation({
+        id: newId(), type: 'patch', x: at.x + o.x, y: at.y + o.y, ...frame,
+        props: { w: img.width, h: img.height, img }, style: { ...s.toolStyles.patch, opacity: style.opacity },
+      });
+      return;
+    }
+    const text = formText(kind)!;
+    // Centre the glyph on the tap (text is anchored at its top-left; the line box is 1.25 em tall).
+    const w = kind === 'date' ? fs * 0.55 * text.length : fs * 0.62;
+    const o = local(-w / 2, -fs * 0.625);
+    s.addAnnotation({
+      id: newId(), type: 'text', x: at.x + o.x, y: at.y + o.y, ...frame,
+      props: { text }, style: { ...style, textBg: false },
+    });
+  };
+
   /** Stamps the transparency eraser from the last point to `to` (preview px) and repaints that area. */
   const eraseTo = (a: Extract<Interaction, { kind: 'mask-erase' }>, to: Pt, first = false) => {
     const s = useStore.getState();
@@ -384,7 +435,7 @@ export function EditorStage() {
     if (x1 <= x0 || y1 <= y0) return;
     const ctx = a.canvas.getContext('2d')!;
     ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
-    compositeRegion(px, a.data, hexToRgb(a.base.bg), ctx, x0, y0, x1, y1);
+    compositeRegion(px, a.data, spillColour(a.base), ctx, x0, y0, x1, y1);
     stageRef.current?.batchDraw();
   };
 
@@ -520,6 +571,11 @@ export function EditorStage() {
 
     if (tool === 'step') {
       s.addAnnotation({ ...newAnnotation('step', docPt), props: { seq: s.nextStepSeq() } });
+      return;
+    }
+
+    if (tool === 'form') {
+      placeFormStamp(docPt, annotNode);
       return;
     }
 
@@ -997,13 +1053,21 @@ export function EditorStage() {
       >
         <Layer>
           <Rect name="backdrop" x={0} y={0} width={place.out.w} height={place.out.h} listening={false}
-            fill={mask && !matte ? undefined : matte ?? '#fff'}
-            fillPatternImage={mask && !matte ? (checker() as unknown as HTMLImageElement) : undefined}
+            fill={showChecker ? undefined : matte ?? '#fff'}
+            fillPatternImage={showChecker ? (checker() as unknown as HTMLImageElement) : undefined}
             fillPatternScaleX={1 / zoom} fillPatternScaleY={1 / zoom}
             shadowColor="#000" shadowBlur={24 / zoom} shadowOpacity={0.35} />
           <Group ref={contentRef} {...place.outer}>
             <Group {...place.inner} clipX={place.clip.x} clipY={place.clip.y} clipWidth={place.clip.w} clipHeight={place.clip.h}>
-              <KImage name="base-image" image={liveMask ?? (mask ? maskedPreview(doc, mask) : doc.preview)} width={doc.naturalWidth} height={doc.naturalHeight} listening={false} />
+              {expanded && transforms.canvasFill === 'smart' && (
+                <KImage name="canvas-fill" x={frame.x} y={frame.y} width={frame.w} height={frame.h} listening={false}
+                  image={smartFill(adjusted(doc.preview, adjust), doc.previewScale, frame)} docFrame={frame} />
+              )}
+              {expanded && transforms.canvasFill && transforms.canvasFill !== 'smart'
+                && outsideStrips(frame, doc.naturalWidth, doc.naturalHeight).map((r, i) => (
+                  <Rect key={i} name="canvas-fill-rect" x={r.x} y={r.y} width={r.w} height={r.h} fill={transforms.canvasFill!} listening={false} />
+                ))}
+              <KImage name="base-image" image={liveMask ?? adjusted(mask ? maskedPreview(doc, mask) : doc.preview, adjust)} width={doc.naturalWidth} height={doc.naturalHeight} listening={false} />
               {annotations.map((a) => (
                 <AnnotationNode
                   key={a.id}

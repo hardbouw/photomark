@@ -16,6 +16,8 @@ import {
 import { type PixelSel, useStore } from '../doc/store';
 import { annotationTransform, docToLayer, refs, uprightFrame } from './geometry';
 import { type EffectKind, effectCanvas } from './effects';
+import { adjusted } from './adjust';
+import { smartFill } from './canvasFill';
 import { isTauri, nativeReadClipboardImage, nativeWriteClipboardPng } from '../io/native';
 
 type Pt = { x: number; y: number };
@@ -31,14 +33,19 @@ export function makeCanvas(w: number, h: number) {
 /** Swaps the preview-only parts of a cloned content tree for full-resolution output. */
 export function prepareForOutput(root: Konva.Container, doc: Doc) {
   root.find('.screen-only').forEach((n) => n.destroy());
-  const mask = st().mask;
-  const base = mask ? maskedOriginal(doc, mask) : doc.original;
+  const { mask, adjust } = st();
+  const base = adjusted(mask ? maskedOriginal(doc, mask) : doc.original, adjust);
+  const source = adjusted(doc.original, adjust);
   root.find('.base-image').forEach((n) => (n as Konva.Image).image(base));
+  root.find('.canvas-fill').forEach((n) => {
+    const img = n as Konva.Image;
+    img.image(smartFill(source, 1, img.getAttr('docFrame') as Rect));
+  });
   root.find('.region-img').forEach((n) => {
     const img = n as Konva.Image;
     const c = img.getAttr('docCrop') as { x: number; y: number; width: number; height: number };
     const strength = img.getAttr('docStrength') as number;
-    img.image(effectCanvas(doc.original, c.x, c.y, c.width, c.height, img.getAttr('regionType') as EffectKind, strength));
+    img.image(effectCanvas(source, c.x, c.y, c.width, c.height, img.getAttr('regionType') as EffectKind, strength));
   });
 }
 

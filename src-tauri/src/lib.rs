@@ -215,6 +215,18 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
             "Resize Image…",
             Some("CmdOrCtrl+Alt+I"),
         )?)
+        .item(&item(
+            app,
+            "canvas-size",
+            "Canvas Size…",
+            Some("CmdOrCtrl+Alt+C"),
+        )?)
+        .item(&item(
+            app,
+            "adjust",
+            "Adjust (Brightness, Contrast…)",
+            Some("CmdOrCtrl+Shift+A"),
+        )?)
         .separator()
         .item(&item(
             app,
@@ -237,6 +249,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
             "remove-background",
             "Remove Background",
             Some("CmdOrCtrl+Shift+B"),
+        )?)
+        .item(&item(
+            app,
+            "ai-cutout",
+            "AI Cut-out (Keep Subject)",
+            Some("CmdOrCtrl+Alt+Shift+B"),
         )?)
         .item(&item(
             app,

@@ -137,6 +137,30 @@ export const Icon = {
   minus: svg(<path d="M5 10h10" />, 14),
   plus: svg(<path d="M5 10h10M10 5v10" />, 14),
   rainbow: <span className="rainbow" aria-hidden><span className="rainbow-plus">+</span></span>,
+  adjust: svg(<>
+    <path d="M3 5h14M3 10h14M3 15h14" />
+    <circle cx="7" cy="5" r="1.8" fill="var(--panel)" stroke={A} />
+    <circle cx="13" cy="10" r="1.8" fill="var(--panel)" stroke={A} />
+    <circle cx="9" cy="15" r="1.8" fill="var(--panel)" stroke={A} />
+  </>),
+  canvasGrow: svg(<>
+    <rect x="2.5" y="2.5" width="15" height="15" rx="1" strokeDasharray="2 1.7" />
+    <rect x="6" y="6" width="8" height="8" fill={A} stroke={A} opacity="0.5" />
+    <path d="M10 2.5V5M10 15v2.5M2.5 10H5M15 10h2.5" stroke={A} />
+  </>),
+  aiCutout: svg(<>
+    <rect x="2.5" y="2.5" width="15" height="15" rx="1" strokeDasharray="2 1.7" />
+    <path d="M6 16c0-3 1.6-5 3.5-5s3.5 2 3.5 5" fill={A} stroke={A} />
+    <circle cx="9.5" cy="7.5" r="2.2" fill={A} stroke={A} />
+    <path d="M15.5 2.8v2.4M14.3 4h2.4" stroke={A} strokeWidth="1.1" />
+  </>),
+  form: svg(<>
+    <rect x="2.5" y="3" width="6" height="6" rx="1" />
+    <path d="M3.8 6.1l1.4 1.4 2.4-3" stroke={A} strokeWidth="1.6" />
+    <path d="M11 6h6.5" />
+    <rect x="2.5" y="11.5" width="6" height="6" rx="1" />
+    <path d="M11 14.5h6.5" />
+  </>),
 };
 
 /** An SVG path string recorded from the same tracing code the canvas uses. */

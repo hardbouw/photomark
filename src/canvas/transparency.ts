@@ -166,8 +166,14 @@ export function blankMask(doc: Doc, base?: Partial<AlphaMask>): AlphaMask {
 
 // ── compositing ───────────────────────────────────────────────────
 
+/** The backdrop colour to clean from soft edges; none for AI cut-outs (their background isn't one colour). */
+export function spillColour(mask: AlphaMask): RGB | null {
+  return mask.ai ? null : hexToRgb(mask.bg);
+}
+
 /** For semi-transparent edge pixels, solve observed = a·F + (1−a)·B for F so the old backdrop doesn't tint the edge. */
-export function decontaminate(rgba: Uint8ClampedArray, bg: RGB, from = 0, to = rgba.length) {
+export function decontaminate(rgba: Uint8ClampedArray, bg: RGB | null, from = 0, to = rgba.length) {
+  if (!bg) return;
   const START = 0.04, FULL = 0.35;
   for (let i = from; i < to; i += 4) {
     const a = rgba[i + 3] / 255;
@@ -181,7 +187,7 @@ export function decontaminate(rgba: Uint8ClampedArray, bg: RGB, from = 0, to = r
 }
 
 /** Writes min(source alpha, mask) and decontaminated colour into `out` for a rectangle of preview px. */
-export function compositeRegion(src: Pixels, mask: Uint8ClampedArray, bg: RGB, out: CanvasRenderingContext2D,
+export function compositeRegion(src: Pixels, mask: Uint8ClampedArray, bg: RGB | null, out: CanvasRenderingContext2D,
   x0 = 0, y0 = 0, x1 = src.w, y1 = src.h) {
   x0 = Math.max(0, Math.floor(x0));
   y0 = Math.max(0, Math.floor(y0));
@@ -209,7 +215,7 @@ export function maskedPreview(doc: Doc, mask: AlphaMask): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = px.w;
   c.height = px.h;
-  compositeRegion(px, mask.data, hexToRgb(mask.bg), c.getContext('2d')!);
+  compositeRegion(px, mask.data, spillColour(mask), c.getContext('2d')!);
   previewCache = { mask, canvas: c };
   return c;
 }
@@ -244,7 +250,7 @@ export function maskedOriginal(doc: Doc, mask: AlphaMask): HTMLCanvasElement {
   ctx.drawImage(m, 0, 0, W, H);
   ctx.globalCompositeOperation = 'source-over';
   const img = ctx.getImageData(0, 0, W, H);
-  decontaminate(img.data, hexToRgb(mask.bg));
+  decontaminate(img.data, spillColour(mask));
   ctx.putImageData(img, 0, 0);
   originalCache = { doc, mask, canvas: c };
   return c;

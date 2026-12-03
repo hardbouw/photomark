@@ -47,7 +47,10 @@ export function ResizeDialog() {
     <div className="modal-backdrop" {...backdropProps(close)}>
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Resize image</h2>
-        <p className="muted">Current size: {base.w} × {base.h} px. Applied on export at full quality.</p>
+        <p className="muted">
+          Original image: {doc.naturalWidth} × {doc.naturalHeight} px<br />
+          Current size: {base.w} × {base.h} px. Applied on export at full quality.
+        </p>
         <div className="chips">
           {(['px', '%'] as const).map((u) => (
             <button key={u} className={`chip ${unit === u ? 'on' : ''}`} onClick={() => setUnit(u)}>{u}</button>

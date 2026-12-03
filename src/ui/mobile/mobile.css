@@ -90,3 +90,35 @@
 .m-app .modal { width: calc(100vw - 24px) !important; max-height: calc(100% - 24px); overflow-y: auto; }
 .m-app .modal button { min-height: 40px; }
 .m-app .menu-pop, .m-app [role=menu] { font-size: 15px; }
+
+/* edge to edge: the image sits on the app background, with no grey margin */
+.m-canvas, .m-app .canvas-wrap { background: var(--panel); }
+.m-tool.labelled { flex: 0 0 auto; min-width: 62px; }
+
+/* show / hide the top and bottom bars */
+.m-bar-toggle {
+  position: absolute; right: 8px; z-index: 15; width: 36px; height: 36px; border-radius: 18px; padding: 0;
+  display: flex; align-items: center; justify-content: center; color: var(--text);
+  background: color-mix(in srgb, var(--panel) 78%, transparent); border: 1px solid var(--border); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+.m-bar-toggle.top { top: 8px; }
+.m-bar-toggle.bottom { bottom: 8px; }
+.m-bar-toggle svg { width: 20px; height: 20px; }
+
+/* adjust sheet */
+.m-adjust { max-height: 40vh; padding-top: 0; padding-bottom: 6px; }
+.m-sheet-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-weight: 600; position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.m-app .m-text-btn { border: 0; background: none; color: var(--accent); font-size: 15px; height: 40px; padding: 0 8px; box-shadow: none; }
+.m-text-btn.primary { font-weight: 600; }
+.m-adjust .adjust-sliders { gap: 0; }
+.m-adjust .adjust-row { grid-template-columns: 86px 1fr 40px; min-height: 36px; font-size: 14px; }
+.m-adjust .adjust-row input[type="range"] { height: 30px; }
+
+/* form stamps */
+.m-sheet .form-kinds { flex-wrap: nowrap; overflow-x: auto; padding: 6px 0 2px; margin: 0; scrollbar-width: none; }
+.m-sheet .form-kinds .chip { height: 38px; flex-shrink: 0; font-size: 14px; }
+.m-app .side-panel { display: none; }
+.m-image-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+.m-image-grid .m-tool.labelled { min-width: 0; height: 54px; }
+.m-image-grid .m-tool.labelled span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.m-ob .form-kinds-bar { display: none; }

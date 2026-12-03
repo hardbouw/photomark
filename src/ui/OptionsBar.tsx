@@ -9,6 +9,8 @@ import { Icon } from './icons';
 import { Dropdown, MenuItem, keepFocus } from './Menu';
 import { MAX_FEATHER, MAX_TOLERANCE } from '../canvas/transparency';
 import { clearTransparency, removeBackground, setMatte, updateRemoval, wandDelete } from '../canvas/transparencyActions';
+import { aiCutout } from '../canvas/aiCutout';
+import { FORM_KINDS } from '../tools/form';
 
 const st = () => useStore.getState();
 
@@ -140,7 +142,6 @@ function RemovalOptions() {
   const mask = useStore((s) => s.mask);
   const tol = useStore((s) => s.removeTolerance);
   const feather = useStore((s) => s.removeFeather);
-  const matte = useStore((s) => s.matte);
   const bgColor = useStore((s) => s.bgColor);
   if (!mask) {
     return (
@@ -148,9 +149,24 @@ function RemovalOptions() {
         <button className="ob-btn primary" title="Make the plain background around the subject transparent" onClick={() => removeBackground()}>
           Remove background
         </button>
+        <Btn title="Keep the main subject (person, product, pet…) and remove everything else — runs on this device" onClick={() => aiCutout()}>
+          {Icon.aiCutout} AI cut-out
+        </Btn>
         <Btn title="Remove the Colour 2 background instead of the detected one" onClick={() => removeBackground({ bg: bgColor })}>
           <span className="ob-swatch" style={{ background: bgColor }} /> Remove Colour 2
         </Btn>
+      </>
+    );
+  }
+  if (mask.ai) {
+    return (
+      <>
+        <span className="ob-text">AI cut-out · touch up with the Transparency eraser (⌥ restores)</span>
+        <Btn title="Run the AI cut-out again" onClick={() => aiCutout()}>Redo</Btn>
+        <Btn title="Switch to removing a plain background colour" onClick={() => removeBackground({ redetect: true })}>Colour removal</Btn>
+        <Sep />
+        <OutputMatte />
+        <Btn title="Make the whole image opaque again" onClick={() => clearTransparency()}>Clear</Btn>
       </>
     );
   }
@@ -159,6 +175,7 @@ function RemovalOptions() {
       <span className="ob-text" title="Background colour being removed">
         Removing <span className="ob-swatch" style={{ background: mask.bg }} />
       </span>
+      <Btn title="Keep the main subject and remove everything else (AI, on this device)" onClick={() => aiCutout()}>AI cut-out</Btn>
       <Btn title="Detect the background colour again" onClick={() => removeBackground({ redetect: true })}>Detect</Btn>
       <Btn title="Remove Colour 2 instead" onClick={() => updateRemoval({ bg: bgColor })}>
         <span className="ob-swatch" style={{ background: bgColor }} />
@@ -166,14 +183,40 @@ function RemovalOptions() {
       <Range label="Tolerance" value={mask.tolerance ?? tol} min={1} max={MAX_TOLERANCE} onChange={(v) => updateRemoval({ tolerance: v })} />
       <Range label="Feather" value={mask.feather ?? feather} min={0} max={MAX_FEATHER} unit=" px" onChange={(v) => updateRemoval({ feather: v })} />
       <Sep />
-      <Dropdown className="ob-select" title="Background in exports and copies" trigger={
-        <span className="ob-fill">Output: {matte ? <span className="ob-swatch" style={{ background: matte }} /> : 'Transparent'}</span>
-      }>
-        <MenuItem label="Transparent" checked={!matte || undefined} onSelect={() => setMatte(null)} />
-        <MenuItem label="Fill with Colour 2" checked={!!matte || undefined} onSelect={() => setMatte(bgColor)} />
-      </Dropdown>
+      <OutputMatte />
       <Btn title="Make the whole image opaque again" onClick={() => clearTransparency()}>Clear</Btn>
     </>
+  );
+}
+
+function OutputMatte() {
+  const matte = useStore((s) => s.matte);
+  const bgColor = useStore((s) => s.bgColor);
+  return (
+    <Dropdown className="ob-select" title="Background in exports and copies" trigger={
+      <span className="ob-fill">Output: {matte ? <span className="ob-swatch" style={{ background: matte }} /> : 'Transparent'}</span>
+    }>
+      <MenuItem label="Transparent" checked={!matte || undefined} onSelect={() => setMatte(null)} />
+      <MenuItem label="Fill with Colour 2" checked={!!matte || undefined} onSelect={() => setMatte(bgColor)} />
+    </Dropdown>
+  );
+}
+
+/** Which stamp the Form tool places. */
+export function FormKindPicker({ chips = false }: { chips?: boolean }) {
+  const kind = useStore((s) => s.formKind);
+  const pick = (k: (typeof FORM_KINDS)[number]['id']) => st().setPaintPrefs({ formKind: k });
+  return (
+    <div className={chips ? 'chips form-kinds' : 'ob-group form-kinds-bar'}>
+      {FORM_KINDS.map((k) => (
+        <button key={k.id} className={chips ? `chip ${kind === k.id ? 'on' : ''}` : `rb ${kind === k.id ? 'on' : ''}`}
+          title={k.label} aria-pressed={kind === k.id} onMouseDown={keepFocus} onClick={() => pick(k.id)}>
+          <span className="form-glyph">{k.glyph}</span>{chips ? k.label : <span className="ob-label">{k.label}</span>}
+        </button>
+      ))}
+      <button className={chips ? 'chip' : 'ob-btn'} title="Draw or change your saved signature"
+        onMouseDown={keepFocus} onClick={() => st().setDialog('signature')}>Edit signature…</button>
+    </div>
   );
 }
 
@@ -272,6 +315,7 @@ export function OptionsBar() {
     content = (
       <>
         {title && <span className="ob-title">{title}</span>}
+        {tool === 'form' && !selected.length && <><FormKindPicker /><Sep /></>}
         {textish && <TextControls style={style} isText={types.every((t) => t === 'text')} />}
         {shapeish && <OutlineFill style={style} fill={fields.has('fill')} outline />}
         {fields.has('cornerRadius') && (
