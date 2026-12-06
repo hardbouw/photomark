@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../doc/store';
 import { EditorStage } from '../../canvas/EditorStage';
 import { run } from '../../commands';
@@ -17,11 +17,13 @@ import { AdjustSliders, resetAdjust } from '../AdjustPanel';
 import { FormKindPicker } from '../OptionsBar';
 import { aiCutout } from '../../canvas/aiCutout';
 import { removeBackground } from '../../canvas/transparencyActions';
+import { dropSelection } from '../../canvas/pixels';
 import { loadExportSettings } from '../../io/export';
 import { pickImage, shareResult } from '../../io/mobile';
 import './mobile.css';
 
 const st = () => useStore.getState();
+const CROP_MARGIN = 40; // px round the photo while cropping, clear of the Back-gesture strip
 
 const svg = (children: React.ReactNode) => (
   <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4"
@@ -352,6 +354,45 @@ export function MobileApp() {
     setSheet(false);
     if (t !== 'image' && !TAB_TOOLS[t].includes(st().tool)) st().setTool(TAB_TOOLS[t][0]);
   };
+  // While cropping, keep a margin round the photo: at the screen edge a corner handle sits where
+  // Android's swipe-from-the-edge Back gesture starts, so dragging it would leave the editor.
+  const cropping = tool === 'crop';
+  useEffect(() => {
+    if (!doc) return;
+    useStore.setState({ fitPadding: cropping ? CROP_MARGIN : 0 });
+    const t = setTimeout(() => st().fit(), 60);
+    return () => clearTimeout(t);
+  }, [cropping]);
+
+  // Android Back (button or edge swipe), called by MainActivity. Returns true when handled here;
+  // false lets Android close the app (only from the start screen).
+  const ui = useRef({ menu, sheet });
+  ui.current = { menu, sheet };
+  useEffect(() => {
+    let armedUntil = 0;
+    (window as unknown as { __pmBack?: () => boolean }).__pmBack = () => {
+      const s = st();
+      if (ui.current.menu) { setMenu(false); return true; }
+      if (s.dialog) { s.setDialog(null); return true; }
+      if (s.cropDraft) { s.cancelCrop(); return true; }
+      if (s.editingTextId) { s.setEditingText(null); return true; }
+      if (s.pixelSel) { dropSelection(); return true; }
+      if (s.wandSel) { s.setWandSel(null); return true; }
+      if (s.selection.length) { s.setSelection([]); return true; }
+      if (ui.current.sheet) { setSheet(false); return true; }
+      if (!s.doc) return false;
+      if (s.dirty && Date.now() > armedUntil) {
+        armedUntil = Date.now() + 3000;
+        s.showToast('Unsaved changes. Press Back again to close the image.');
+        return true;
+      }
+      armedUntil = 0;
+      s.closeDoc();
+      return true;
+    };
+    return () => { delete (window as unknown as { __pmBack?: () => boolean }).__pmBack; };
+  }, []);
+
   // Crop, selections and selected objects bring their own buttons (Apply, Done, Delete…).
   const showSheet = sheet || (hasSel && (tool === 'crop' || isSelectTool(tool) || tool === 'select'));
 

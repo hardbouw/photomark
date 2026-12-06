@@ -39,8 +39,8 @@ export function StatusBar() {
   };
   return (
     <footer className="status">
-      <span className="st-cell" title="Pointer position">{Icon.pointer}{inside ? `${pointer.x}, ${pointer.y}px` : ''}</span>
-      <span className="st-cell" title="Selection size">{Icon.selSize}{selSize ?? ''}</span>
+      <span className="st-cell st-optional" title="Pointer position">{Icon.pointer}{inside ? `${pointer.x}, ${pointer.y}px` : ''}</span>
+      <span className="st-cell st-optional" title="Selection size">{Icon.selSize}{selSize ?? ''}</span>
       <span className="st-cell" title="Canvas size">{Icon.canvasSize}{o.w} × {o.h}px{resize ? ` → ${resize.w} × ${resize.h}px` : ''}</span>
       <span className="muted hint">{toolDef(tool).hint}</span>
       <span className="spacer" />

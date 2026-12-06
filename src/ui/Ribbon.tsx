@@ -1,4 +1,5 @@
 import type React from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../doc/store';
 import { run } from '../commands';
 import { refreshFloatTransparency } from '../canvas/pixels';
@@ -359,9 +360,55 @@ function SizeGroup() {
   );
 }
 
+/** Shows edge arrows when the ribbon is wider than the window, and lets the mouse wheel scroll it sideways. */
+function useRibbonScroll() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const left = el.scrollLeft > 1;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      setEdges((e) => (e.left === left && e.right === right ? e : { left, right }));
+    };
+    const wheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    el.addEventListener('scroll', update, { passive: true });
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', update);
+      el.removeEventListener('wheel', wheel);
+    };
+  }, []);
+  const scrollBy = (dir: 1 | -1) => {
+    const el = ref.current;
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.6, behavior: 'smooth' });
+  };
+  return { ref, edges, scrollBy };
+}
+
 export function Ribbon() {
+  const { ref, edges, scrollBy } = useRibbonScroll();
   return (
-    <div className="ribbon">
+    <div className="ribbon-wrap">
+    {edges.left && (
+      <button className="ribbon-scroll left" title="Scroll the ribbon left" aria-label="Scroll the ribbon left"
+        onMouseDown={keepFocus} onClick={() => scrollBy(-1)}>‹</button>
+    )}
+    {edges.right && (
+      <button className="ribbon-scroll right" title="More tools" aria-label="Scroll the ribbon right"
+        onMouseDown={keepFocus} onClick={() => scrollBy(1)}>›</button>
+    )}
+    <div className="ribbon" ref={ref}>
       <ClipboardGroup />
       <ImageGroup />
       <ToolsGroup />
@@ -374,6 +421,7 @@ export function Ribbon() {
       <Group label="Colours" className="colors-group">
         <ColorsGroup />
       </Group>
+    </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 {
   "name": "photomark",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,9 @@
     "tauri": "tauri",
     "dmg": "sh scripts/make-dmg.sh",
     "install-app": "sh scripts/make-dmg.sh --install",
-    "build:fedora": "sh scripts/build-fedora.sh"
+    "build:fedora": "sh scripts/build-fedora.sh",
+    "test:at": "node tests/acceptance/run-headless.mjs",
+    "test:android": "node tests/acceptance/android-at.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
