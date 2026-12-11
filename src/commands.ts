@@ -12,6 +12,7 @@ import {
 } from './canvas/pixels';
 import { clearTransparency, removeBackground, wandDelete } from './canvas/transparencyActions';
 import { aiCutout } from './canvas/aiCutout';
+import { isAboutOpen, openAbout } from './ui/about';
 
 export type CommandId =
   | 'open' | 'paste-image' | 'save' | 'save-as' | 'copy-result' | 'close-image' | 'quit'
@@ -20,7 +21,7 @@ export type CommandId =
   | 'crop' | 'resize' | 'rotate-left' | 'rotate-right' | 'flip-h' | 'flip-v'
   | 'zoom-fit' | 'zoom-100' | 'zoom-in' | 'zoom-out'
   | 'new-image' | 'rotate-180' | 'toggle-grid' | 'toggle-rulers' | 'toggle-status' | 'fullscreen' | 'edit-colors'
-  | 'remove-background' | 'clear-transparency' | 'ai-cutout' | 'adjust' | 'canvas-size';
+  | 'remove-background' | 'clear-transparency' | 'ai-cutout' | 'adjust' | 'canvas-size' | 'about';
 
 const st = () => useStore.getState();
 
@@ -220,6 +221,8 @@ export async function run(cmd: CommandId) {
       return rotate(180);
     case 'new-image':
       return s.setDialog('new');
+    case 'about':
+      return openAbout().catch((e) => s.showToast(String(e instanceof Error ? e.message : e)));
     case 'edit-colors':
       return s.setDialog('colors');
     case 'toggle-grid':
@@ -239,7 +242,7 @@ export async function run(cmd: CommandId) {
 
 /** Keys that are not on the native menu (and every shortcut when running in a plain browser). */
 export function handleKeyDown(e: KeyboardEvent) {
-  if (isTyping()) return;
+  if (isTyping() || isAboutOpen()) return;
   const s = st();
   const mod = e.metaKey || e.ctrlKey;
 

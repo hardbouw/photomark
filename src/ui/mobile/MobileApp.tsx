@@ -20,6 +20,7 @@ import { removeBackground } from '../../canvas/transparencyActions';
 import { dropSelection } from '../../canvas/pixels';
 import { loadExportSettings } from '../../io/export';
 import { pickImage, shareResult } from '../../io/mobile';
+import { closeAbout } from '../about';
 import './mobile.css';
 
 const st = () => useStore.getState();
@@ -38,6 +39,7 @@ const M = {
   download: svg(<path d="M10 3v10m-4-4 4 4 4-4M4 17h12" />),
   grid: svg(<path d="M3 3h14v14H3ZM3 7.7h14M3 12.3h14M7.7 3v14M12.3 3v14" />),
   fit: svg(<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />),
+  info: svg(<><circle cx="10" cy="10" r="7.5" /><path d="M10 9v5M10 6.2v.1" /></>),
   close: svg(<path d="m5 5 10 10M15 5 5 15" />),
   up: svg(<path d="m5 12.5 5-5 5 5" />),
   down: svg(<path d="m5 7.5 5 5 5-5" />),
@@ -120,6 +122,8 @@ function Drawer({ onClose }: { onClose: () => void }) {
         {item(M.fit, 'Fit to screen', () => run('zoom-fit'), !doc)}
         {item(M.grid, grid ? 'Hide gridlines' : 'Show gridlines', () => run('toggle-grid'), !doc)}
         {item(M.close, 'Close image', () => run('close-image'), !doc)}
+        <div className="m-sep" />
+        {item(M.info, 'About PhotoMark', () => run('about'))}
       </nav>
     </div>
   );
@@ -372,6 +376,7 @@ export function MobileApp() {
     let armedUntil = 0;
     (window as unknown as { __pmBack?: () => boolean }).__pmBack = () => {
       const s = st();
+      if (closeAbout()) return true;
       if (ui.current.menu) { setMenu(false); return true; }
       if (s.dialog) { s.setDialog(null); return true; }
       if (s.cropDraft) { s.cancelCrop(); return true; }

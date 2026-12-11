@@ -1,0 +1,79 @@
+{
+  "_comment": "This app's part of the shared About page (AboutKit). After changing it, run: python3 -I \"/Users/hardusb/Documents/Coding Projects/AboutKit/tools/aboutkit.py\" sync",
+  "name": "PhotoMark",
+  "glyph": "✎",
+  "supportLine": "If PhotoMark saved you a trip to another photo editor, a small gift keeps these apps free.",
+  "business": false,
+  "priceLabel": "free",
+  "copyrightYear": "2026",
+  "changelog": [
+    {"version": "0.2.1", "date": "December 2026", "credit": "Hardus Bouwer", "items": [
+      "The ribbon scrolls with arrows or the mouse wheel when the window is narrow, so Size and Colours stay within reach",
+      "The status bar fits narrow windows",
+      "Android: Back closes menus, dialogs, crops and selections first, and warns once before closing an image with unsaved changes",
+      "The crop handles stay clear of Android's Back-gesture edge",
+      "Starts faster: the libraries load separately, and the AI cut-out only loads when you use it"
+    ]},
+    {"version": "0.2.0", "date": "December 2026", "credit": "Hardus Bouwer", "items": [
+      "Adjust: exposure, brightness, contrast, highlights, shadows, saturation, vibrance, warmth, tint and sharpness, without changing the original",
+      "Canvas size: add space on all sides, per side or to a new size, filled with white, Colour 2, transparency or Smart fill",
+      "Fill in form: tick, cross, dot, today's date, text, or your saved signature",
+      "AI cut-out keeps the main subject and removes everything else, on your device with no internet",
+      "Export smaller copies: 75 %, 50 %, 25 % or a width of your choice",
+      "Phone: the photo fills the screen, and the top and bottom bars can be hidden"
+    ]},
+    {"version": "0.1.0", "date": "December 2026", "credit": "Hardus Bouwer", "items": [
+      "The first version: paste, drop or open a photo, then crop, rotate, flip and resize it",
+      "Arrows, shapes, text, pen, highlighter, numbered steps and callouts",
+      "Blur, pixelate or redact private details; hidden content never ends up in the export",
+      "Laid out like Windows 11 Paint, with pixel selections, bucket fill, pencil, brushes and a shape gallery",
+      "Remove the background, magic wand and transparency eraser",
+      "Export to PNG, JPEG or WebP, or copy the result; the original is never changed",
+      "Android app with a phone layout: save to the gallery and share",
+      "Fedora package"
+    ]}
+  ],
+  "licences": {
+    "summary": "Open-source libraries in this app",
+    "groups": [
+      {
+        "intro": "It's built on these open-source libraries, under the Apache License 2.0 (the Tauri and Rust libraries are also available under the MIT License):",
+        "libraries": [
+          {"name": "Tauri, with its dialog, file system and clipboard plugins", "by": "The Tauri Programme within The Commons Conservancy", "version": "2.13.0"},
+          {"name": "serde and serde_json", "by": "Erick Tryzelaar, David Tolnay", "version": "1.0.229"},
+          {"name": "image (PNG and WebP encoding)", "by": "The image-rs developers", "version": "0.25.10"},
+          {"name": "base64", "by": "Marshall Pierce, Alice Maz", "version": "0.22.1"},
+          {"name": "U²-Net (u2netp) model for the AI cut-out", "by": "Xuebin Qin et al.", "version": "u2netp"},
+          {"name": "AndroidX WebKit", "by": "Google (AndroidX)", "version": "1.14.0"},
+          {"name": "AndroidX AppCompat", "by": "Google (AndroidX)", "version": "1.7.1"},
+          {"name": "AndroidX Activity", "by": "Google (AndroidX)", "version": "1.10.1"},
+          {"name": "AndroidX Lifecycle", "by": "Google (AndroidX)", "version": "2.10.0"},
+          {"name": "Material Components for Android", "by": "Google", "version": "1.12.0"},
+          {"name": "Kotlin standard library", "by": "JetBrains", "version": "2.2.10"}
+        ],
+        "links": [
+          {"label": "Read the Apache License 2.0", "shared": "apache-2.0", "title": "Apache License 2.0"}
+        ]
+      },
+      {
+        "intro": "And these, under the MIT License:",
+        "libraries": [
+          {"name": "React and React DOM", "by": "Meta Platforms", "version": "19.3.1"},
+          {"name": "Konva", "by": "Anton Lavrenov", "version": "10.12.0"},
+          {"name": "react-konva", "by": "Anton Lavrenov", "version": "19.3.2"},
+          {"name": "react-reconciler and scheduler", "by": "Meta Platforms", "version": "0.34.0"},
+          {"name": "its-fine", "by": "Poimandres", "version": "2.1.1"},
+          {"name": "Zustand", "by": "Paul Henschel", "version": "5.1.0"},
+          {"name": "exifr", "by": "Mike Kovařík", "version": "7.1.3"},
+          {"name": "ONNX Runtime Web", "by": "Microsoft", "version": "1.31.1"}
+        ],
+        "links": [
+          {"label": "Read the licences", "file": "licenses/third-party.txt", "title": "MIT licences"}
+        ]
+      }
+    ]
+  },
+  "targets": [
+    {"platform": "web", "dir": "public/aboutkit"}
+  ]
+}

@@ -66,6 +66,8 @@ export function TopBar() {
         <MenuItem label="Image properties (resize)…" shortcut={K('⌥⌘I')} disabled={off} onSelect={() => run('resize')} />
         <MenuSep />
         <MenuItem label="Close image" shortcut={K('⌘W')} disabled={off} onSelect={() => run('close-image')} />
+        <MenuSep />
+        <MenuItem label="About PhotoMark" onSelect={() => run('about')} />
       </Dropdown>
       <Dropdown className="menu-btn" trigger="View">
         <MenuItem label="Zoom in" shortcut={K('⌘+')} disabled={off} onSelect={() => run('zoom-in')} />

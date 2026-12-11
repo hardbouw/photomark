@@ -3,6 +3,7 @@ package com.hardus.photomark
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
+import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.JavascriptInterface
@@ -57,6 +58,20 @@ class PhotoMarkBridge(private val activity: Activity) {
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     activity.runOnUiThread { activity.startActivity(Intent.createChooser(send, null)) }
+    ""
+  } catch (e: Exception) {
+    e.message ?: e.toString()
+  }
+
+  /** Opens a web or mailto: link from the About page in the browser or mail app, outside the WebView. */
+  @JavascriptInterface
+  fun openUrl(url: String): String = try {
+    val uri = Uri.parse(url)
+    require(uri.scheme?.lowercase() in setOf("http", "https", "mailto")) { "Only web and mailto: links" }
+    val view = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    activity.runOnUiThread {
+      try { activity.startActivity(view) } catch (e: Exception) { /* no app for this link */ }
+    }
     ""
   } catch (e: Exception) {
     e.message ?: e.toString()

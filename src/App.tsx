@@ -19,6 +19,7 @@ import { SignatureDialog } from './ui/SignatureDialog';
 import { type CommandId, confirmDiscard, handleKeyDown, isTextEntry, run } from './commands';
 import { handlePasteEvent, loadBlob, loadPath } from './io/import';
 import { isTauri } from './io/native';
+import { isAboutOpen } from './ui/about';
 import './App.css';
 
 /** Runs an async subscription and cleans it up even if the effect is torn down first. */
@@ -46,7 +47,7 @@ export default function App() {
   // Paste (⌘V) and keyboard shortcuts
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (isTextEntry()) return;
+      if (isTextEntry() || isAboutOpen()) return;
       e.preventDefault();
       handlePasteEvent(e);
     };

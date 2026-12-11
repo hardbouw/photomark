@@ -103,6 +103,30 @@ async fn write_cache_file(app: AppHandle, name: String, data: String) -> Result<
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Opens a web or mailto: link from the About page in the system browser or mail app.
+/// (The Android app opens links through PhotoMarkBridge.openUrl instead.)
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")) {
+        return Err("only web and mailto: links can be opened".into());
+    }
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(all(desktop, not(any(target_os = "macos", target_os = "windows"))))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    #[cfg(desktop)]
+    return cmd.arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string());
+    #[cfg(mobile)]
+    Err("not available on this platform".into())
+}
+
 #[cfg(desktop)]
 fn item(
     app: &AppHandle,
@@ -120,7 +144,7 @@ fn item(
 #[cfg(desktop)]
 fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
     let app_menu = SubmenuBuilder::new(app, "PhotoMark")
-        .about(None)
+        .item(&item(app, "about", "About PhotoMark", None)?)
         .separator()
         .services()
         .separator()
@@ -299,7 +323,8 @@ pub fn run() {
             clipboard_write_png,
             clipboard_read_image,
             encode_webp,
-            write_cache_file
+            write_cache_file,
+            open_url
         ])
         .setup(|app| {
             #[cfg(desktop)]

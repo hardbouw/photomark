@@ -110,6 +110,14 @@ Ported from Toolify's Image Preparer:
 
 Shift snaps lines and arrows to 45°, makes rectangles square and ellipses round, and makes the highlighter draw a straight line.
 
+## About page
+
+File → About PhotoMark (the PhotoMark menu on macOS, the side menu on the phone) opens the About page shared by all of Hardus's apps. It comes from AboutKit (`../../AboutKit`, i.e. `/Users/hardusb/Documents/Coding Projects/AboutKit`), copied into `public/aboutkit/` with its data bundle; don't edit that folder. This app's own part (changelog, libraries and licences) is `about-page.json`; the MIT licence texts are in `licenses/third-party.txt`; `about-app.json` and `about-icon.png` are how PhotoMark appears in the other apps' lists. Links open through the `open_url` command (desktop) or `PhotoMarkAndroid.openUrl` (Android). Before each release, update the changelog in `about-page.json` and run:
+
+```bash
+python3 -I "/Users/hardusb/Documents/Coding Projects/AboutKit/tools/aboutkit.py" sync
+```
+
 ## How it works
 
 - `src/doc/` holds the document model, the zustand store and the undo history (snapshots of transforms, annotations, the transparency mask and the output matte).
