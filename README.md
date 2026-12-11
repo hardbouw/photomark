@@ -30,6 +30,15 @@ The Mac app is not notarised: the first time, right-click it and choose **Open**
 - **Export:** save at full size, 75 %, 50 %, 25 % or a custom width, or copy the result to the clipboard (⇧⌘C). The editor also has rulers, gridlines, a colour picker, undo/redo and a zoom slider.
 - **Android:** tool tabs at the bottom, an options sheet, pinch to zoom and pan, hideable top and bottom bars, and Save to gallery (`Pictures/PhotoMark`) and Share instead of file dialogs and the clipboard.
 
+## Screenshots
+**Desktop**
+
+![Annotating a photo with numbered steps](docs/screenshots/desktop-editor.png)
+
+**Android**
+
+<img src="docs/screenshots/android-editor.png" alt="Drawing on a photo on Android" width="270">
+
 ## Project structure
 ```
 photomark/
