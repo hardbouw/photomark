@@ -1,3 +1,4 @@
+import { textSession } from '../canvas/textSession';
 import Konva from 'konva';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
@@ -37,9 +38,8 @@ export function formatFromPath(path: string): Format | null {
 
 /** Commits any open text edit and refuses while the crop tool is active. */
 export async function prepare(): Promise<boolean> {
-  const active = document.activeElement;
-  if (active instanceof HTMLTextAreaElement) {
-    active.blur();
+  if (textSession.current) {
+    textSession.current.finish();
     await new Promise((r) => setTimeout(r, 0));
   }
   const s = useStore.getState();

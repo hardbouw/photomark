@@ -12,6 +12,7 @@ import {
 } from './canvas/pixels';
 import { clearTransparency, removeBackground, wandDelete } from './canvas/transparencyActions';
 import { aiCutout } from './canvas/aiCutout';
+import { textSession } from './canvas/textSession';
 import { isAboutOpen, openAbout } from './ui/about';
 
 export type CommandId =
@@ -151,9 +152,11 @@ export async function run(cmd: CommandId) {
       }
       return;
     case 'undo':
+      if (textSession.current) return textSession.current.undo();
       if (isTyping()) return document.execCommand('undo');
       return s.undo();
     case 'redo':
+      if (textSession.current) return textSession.current.redo();
       if (isTyping()) return document.execCommand('redo');
       return s.redo();
     case 'select-all':

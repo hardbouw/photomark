@@ -55,9 +55,3 @@ export function uprightFrame(t: Transforms) {
   const fy = t.flipV ? -1 : 1;
   return { rotation: (-t.rotation * fx * fy + 360) % 360, scaleX: fx as 1 | -1, scaleY: fy as 1 | -1 };
 }
-
-const measurer = new Konva.Text({});
-export function measureTextHeight(text: string, fontSize: number, fontFamily: string, width: number, padding: number) {
-  measurer.setAttrs({ text: text || ' ', fontSize, fontFamily, width, padding, lineHeight: 1.25, wrap: 'word' });
-  return measurer.height();
-}

@@ -16,6 +16,7 @@ const st = () => useStore.getState();
 /** Colour 1 as shown in the ribbon: the selected object's colour, else the current tool's, else the pen's. */
 export function useColor1(): string {
   return useStore((s) => {
+    if (s.textFmt) return s.textFmt.style.stroke;
     const sel = s.annotations.find((a) => s.selection.includes(a.id));
     if (sel) return sel.style.stroke;
     const key = styleKeyFor(s.tool);
@@ -26,7 +27,7 @@ export function useColor1(): string {
 
 export function setColor1(c: string) {
   const s = st();
-  if (s.selection.length) return s.setStyle({ stroke: c });
+  if (s.textFmt || s.selection.length) return s.setStyle({ stroke: c });
   const styles = { ...s.toolStyles };
   const key = styleKeyFor(s.tool);
   const keys = new Set<StyleKey>(COLOUR1_KEYS);
@@ -42,7 +43,7 @@ export function setColor2(c: string) {
   s.setPaintPrefs({ bgColor: c });
   refreshFloatTransparency();
   const sel = s.annotations.filter((a) => s.selection.includes(a.id));
-  const target = sel.length ? sel.map((a) => ({ type: a.type, style: a.style })) : (() => {
+  const target = s.textFmt ? [s.textFmt] : sel.length ? sel.map((a) => ({ type: a.type, style: a.style })) : (() => {
     const key = styleKeyFor(s.tool);
     return key && key !== 'bucket' && key !== 'pencil' ? [{ type: key as AnnotationType, style: s.toolStyles[key] }] : [];
   })();

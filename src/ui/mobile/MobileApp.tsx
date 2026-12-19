@@ -15,6 +15,7 @@ import { CanvasSizeDialog } from '../CanvasSizeDialog';
 import { SignatureDialog } from '../SignatureDialog';
 import { AdjustSliders, resetAdjust } from '../AdjustPanel';
 import { FormKindPicker } from '../OptionsBar';
+import { textSession } from '../../canvas/textSession';
 import { aiCutout } from '../../canvas/aiCutout';
 import { removeBackground } from '../../canvas/transparencyActions';
 import { dropSelection } from '../../canvas/pixels';
@@ -380,7 +381,7 @@ export function MobileApp() {
       if (ui.current.menu) { setMenu(false); return true; }
       if (s.dialog) { s.setDialog(null); return true; }
       if (s.cropDraft) { s.cancelCrop(); return true; }
-      if (s.editingTextId) { s.setEditingText(null); return true; }
+      if (textSession.current) { textSession.current.finish(); return true; }
       if (s.pixelSel) { dropSelection(); return true; }
       if (s.wandSel) { s.setWandSel(null); return true; }
       if (s.selection.length) { s.setSelection([]); return true; }

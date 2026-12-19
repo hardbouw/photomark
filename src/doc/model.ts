@@ -74,12 +74,17 @@ export type Style = {
   align: 'left' | 'center' | 'right';
 };
 
+/** Formatting of some letters that differs from the annotation's own style. */
+export type TextFmt = Partial<Pick<Style, 'bold' | 'italic' | 'underline' | 'strike' | 'stroke' | 'fontFamily' | 'fontSize'>>;
+export type TextRun = { t: string; f?: TextFmt };
+
 /** Geometry is local to the annotation's (x, y, rotation, scale) frame, in original px. */
 export type AnnotationProps = {
   points?: number[]; // arrow, line, pen, highlighter
-  w?: number; // rect, ellipse, callout, regions
+  w?: number; // rect, ellipse, callout, regions; text: wraps at this width (absent = as wide as the text)
   h?: number;
   text?: string; // text, callout
+  runs?: TextRun[]; // text, callout: per-letter formatting (absent = all in the base style); joins to `text`
   seq?: number; // step: creation order, used for numbering
   tx?: number; // callout tail tip
   ty?: number;

@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import type Konva from 'konva';
-import { Arrow, Circle, Ellipse, Group, Image as KImage, Label, Line, Rect, Shape, Tag, Text } from 'react-konva';
+import { Arrow, Circle, Ellipse, Group, Image as KImage, Line, Rect, Shape, Text } from 'react-konva';
 import type { Annotation, Doc } from '../doc/model';
 import { contrastColor } from '../tools/tools';
-import { measureTextHeight } from './geometry';
+import { drawText, layoutText } from './richText';
 import { type EffectKind, effectCanvas } from './effects';
 import { adjusted } from './adjust';
 import { useStore } from '../doc/store';
@@ -17,14 +17,6 @@ type Props = {
   draggable?: boolean;
   hidden?: boolean;
 };
-
-export const TEXT_PAD = 0.35; // × fontSize, background box padding
-export const CALLOUT_PAD = 0.6;
-
-export function calloutHeight(a: Annotation, unit: number) {
-  const fs = a.style.fontSize * unit;
-  return measureTextHeight(a.props.text ?? '', fs, a.style.fontFamily, a.props.w ?? 200, fs * CALLOUT_PAD);
-}
 
 export function AnnotationNode({ a, doc, zoom, stepNumber, draggable, hidden }: Props) {
   const u = doc.unit;
@@ -120,13 +112,32 @@ export function AnnotationNode({ a, doc, zoom, stepNumber, draggable, hidden }: 
       );
     }
     case 'text': {
-      const fs = s.fontSize * u;
+      const layout = layoutText(a, u);
+      const bg = s.textBg ? (s.fill ?? contrastColor(s.stroke)) : null;
       return (
-        <Label {...common} opacity={s.opacity}>
-          <Tag fill={s.textBg ? (s.fill ?? contrastColor(s.stroke)) : 'rgba(0,0,0,0)'} cornerRadius={fs * 0.2} />
-          <Text text={a.props.text ?? ''} fontSize={fs} fontFamily={s.fontFamily} fill={s.stroke}
-            padding={s.textBg ? fs * TEXT_PAD : 0} lineHeight={1.25} {...textStyle(s)} />
-        </Label>
+        <Group {...common} opacity={s.opacity}>
+          <Shape
+            width={layout.w}
+            height={layout.h}
+            fill="#000"
+            sceneFunc={(ctx) => {
+              const c = ctx._context;
+              if (bg) {
+                c.fillStyle = bg;
+                c.beginPath();
+                c.roundRect(0, 0, layout.w, layout.h, Math.min(s.fontSize * u * 0.2, layout.w / 2, layout.h / 2));
+                c.fill();
+              }
+              drawText(c, layout);
+            }}
+            hitFunc={(ctx, shape) => {
+              ctx.beginPath();
+              ctx.rect(0, 0, layout.w, layout.h);
+              ctx.closePath();
+              ctx.fillStrokeShape(shape);
+            }}
+          />
+        </Group>
       );
     }
     case 'step': {
@@ -168,13 +179,6 @@ export function AnnotationNode({ a, doc, zoom, stepNumber, draggable, hidden }: 
   }
 }
 
-/** Konva text attributes for bold / italic / underline / strikethrough / alignment. */
-export function textStyle(s: Annotation['style']) {
-  const fontStyle = [s.italic && 'italic', s.bold && 'bold'].filter(Boolean).join(' ') || 'normal';
-  const textDecoration = [s.underline && 'underline', s.strike && 'line-through'].filter(Boolean).join(' ');
-  return { fontStyle, textDecoration, align: s.align ?? 'left' };
-}
-
 /** Solid polygon (or a box minus the polygon, for an inverted selection). */
 function Area({ a, common }: { a: Annotation; common: Record<string, unknown> }) {
   const p = a.props.points ?? [];
@@ -208,9 +212,8 @@ function Area({ a, common }: { a: Annotation; common: Record<string, unknown> })
 
 function Callout({ a, common, unit }: { a: Annotation; common: Record<string, unknown>; unit: number }) {
   const s = a.style;
-  const fs = s.fontSize * unit;
-  const w = a.props.w ?? 200;
-  const h = calloutHeight(a, unit);
+  const layout = layoutText(a, unit);
+  const { w, h } = layout;
   const tx = a.props.tx ?? 0, ty = a.props.ty ?? 0;
   const sw = s.strokeWidth * unit;
   const fill = s.fill ?? '#ffffff';
@@ -229,9 +232,10 @@ function Callout({ a, common, unit }: { a: Annotation; common: Record<string, un
     const len = Math.hypot(dx, dy) || 1;
     const bw = Math.min(w, h) * 0.22;
     const nx = (-dy / len) * bw, ny = (dx / len) * bw;
-    ctx.moveTo(cx + nx, cy + ny);
+    // Same winding as the box, so the overlap is filled rather than cut out.
+    ctx.moveTo(cx - nx, cy - ny);
     ctx.lineTo(tx, ty);
-    ctx.lineTo(cx - nx, cy - ny);
+    ctx.lineTo(cx + nx, cy + ny);
     ctx.closePath();
   };
 
@@ -255,8 +259,7 @@ function Callout({ a, common, unit }: { a: Annotation; common: Record<string, un
           ctx.fillStrokeShape(shape);
         }}
       />
-      <Text text={a.props.text ?? ''} width={w} padding={fs * CALLOUT_PAD} fontSize={fs} fontFamily={s.fontFamily}
-        fill={contrastColor(fill)} lineHeight={1.25} wrap="word" listening={false} {...textStyle(s)} />
+      <Shape listening={false} sceneFunc={(ctx) => drawText(ctx._context, layout)} />
     </Group>
   );
 }

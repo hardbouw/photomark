@@ -28,7 +28,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'line', key: 'l', label: 'Line', icon: '╱', hint: 'Drag to draw · Shift snaps to 45°' },
   { id: 'rect', key: 'r', label: 'Rectangle', icon: '▭', hint: 'Drag to draw · Shift = square' },
   { id: 'ellipse', key: 'e', label: 'Ellipse', icon: '◯', hint: 'Drag to draw · Shift = circle' },
-  { id: 'text', key: 't', label: 'Text', icon: 'T', hint: 'Click to place text · double-click text to edit · ⌘↩ or Esc to finish' },
+  { id: 'text', key: 't', label: 'Text', icon: 'T', hint: 'Click to type · drag for a text box · point at text for its handles · highlight letters to style them · Esc finishes' },
   { id: 'pen', key: 'p', label: 'Pen', icon: '✎', hint: 'Draw freehand' },
   { id: 'highlighter', key: 'h', label: 'Highlighter', icon: '▐', hint: 'Draw · Shift for a straight line' },
   { id: 'step', key: 'n', label: 'Step number', icon: '①', hint: 'Click to place the next number' },

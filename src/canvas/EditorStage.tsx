@@ -1,5 +1,6 @@
 import { useShallow } from 'zustand/react/shallow';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Konva from 'konva';
 import { Circle, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Transformer } from 'react-konva';
 import { type Annotation, type Rect as R, cropOrFull, isExpanded, isRegion, newId } from '../doc/model';
@@ -12,6 +13,8 @@ import {
 import { AnnotationNode, useStepNumbers } from './AnnotationNode';
 import { annotationTransform, contentPlacement, docToLayer, docToScreen, refs, uprightFrame } from './geometry';
 import { TextEditor } from './TextEditor';
+import { isTextBox, layoutText, resizeTextBox, scaleText } from './richText';
+import { textSession } from './textSession';
 import { isTextEntry } from '../commands';
 import { blankMask, compositeRegion, maskedPreview, previewPixels, primeMaskedPreview, selectionOverlay, spillColour, stamp } from './transparency';
 import { wandClick } from './transparencyActions';
@@ -25,7 +28,7 @@ type Pt = { x: number; y: number };
 type Interaction =
   | { kind: 'pan'; start: Pt; startPan: Pt }
   | { kind: 'marquee'; start: Pt; additive: boolean }
-  | { kind: 'text'; a: Annotation; isNew: boolean }
+  | { kind: 'text'; a: Annotation; isNew: boolean; start: Pt; startDoc: Pt; moved?: boolean }
   | { kind: 'draw'; tool: ToolId; start: Pt; startDoc: Pt; base: Annotation }
   | { kind: 'pixsel'; free: boolean; start: Pt; pts: number[] }
   | { kind: 'move-float'; id: string; startDoc: Pt; orig: Annotation; merge: boolean }
@@ -48,6 +51,8 @@ function checker() {
 
 const ALL_ANCHORS = ['top-left', 'top-center', 'top-right', 'middle-left', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
 const CORNER_ANCHORS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+/** Free-standing text: corners scale the letters, the sides turn it into a wrapping box. */
+const TEXT_ANCHORS = [...CORNER_ANCHORS, 'middle-left', 'middle-right'];
 
 const DRAW_TOOLS: ToolId[] = ['arrow', 'line', 'rect', 'ellipse', 'pen', 'pencil', 'highlighter', 'eraser', 'shape', 'blur', 'pixelate', 'redact', 'callout'];
 
@@ -72,6 +77,9 @@ export const CROP_RATIOS: { id: string; label: string; r: number | null }[] = [
   { id: '16:9', label: '16:9', r: 16 / 9 },
 ];
 
+const sameText = (a: Annotation, b: Annotation) => a.x === b.x && a.y === b.y
+  && JSON.stringify([a.props, a.style]) === JSON.stringify([b.props, b.style]);
+
 function snap45(dx: number, dy: number) {
   const len = Math.hypot(dx, dy);
   const ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
@@ -90,7 +98,6 @@ export function EditorStage() {
   const annotations = useStore((s) => s.annotations);
   const selection = useStore((s) => s.selection);
   const tool = useStore((s) => s.tool);
-  const toolStyles = useStore((s) => s.toolStyles);
   const showGrid = useStore((s) => s.showGrid);
   const zoom = useStore((s) => s.zoom);
   const pan = useStore((s) => s.pan);
@@ -110,7 +117,11 @@ export function EditorStage() {
   const [draft, setDraft] = useState<Annotation | null>(null);
   const [marquee, setMarquee] = useState<{ a: Pt; b: Pt } | null>(null);
   const [override, setOverride] = useState<Annotation | null>(null);
-  const [textEdit, setTextEdit] = useState<{ a: Annotation; isNew: boolean } | null>(null);
+  const [textEdit, setTextEdit] = useState<{ a: Annotation; isNew: boolean; at: Pt | null } | null>(null);
+  /** Text tool: the text under the pointer, which shows its handles. */
+  const [hoverText, setHoverText] = useState<string | null>(null);
+  /** Text whose box is being resized with the handles: as it was, and as shown now. */
+  const liveText = useRef<{ from: Annotation; shown: Annotation } | null>(null);
   const [selDraft, setSelDraft] = useState<{ free: boolean; pts: number[] } | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [liveMask, setLiveMask] = useState<HTMLCanvasElement | null>(null);
@@ -270,6 +281,7 @@ export function EditorStage() {
 
   cancelRef.current = () => {
     act.current = null;
+    liveText.current = null;
     setDraft(null);
     setMarquee(null);
     setSelDraft(null);
@@ -294,6 +306,9 @@ export function EditorStage() {
   const selectedAnns = annotations.filter((a) => selection.includes(a.id));
   const singleLine = selectedAnns.length === 1 && (selectedAnns[0].type === 'arrow' || selectedAnns[0].type === 'line')
     ? selectedAnns[0] : null;
+  const hoveredText = tool === 'text' && !textEdit ? annotations.find((a) => a.id === hoverText) ?? null : null;
+  /** The one text object the handles act on. */
+  const handledText = hoveredText ?? (tool === 'select' && selectedAnns.length === 1 && selectedAnns[0].type === 'text' ? selectedAnns[0] : null);
 
   useEffect(() => {
     const tr = trRef.current;
@@ -306,7 +321,8 @@ export function EditorStage() {
       return;
     }
     const floatId = isSelectTool(tool) && pixelSel?.kind === 'float' ? pixelSel.id : null;
-    const ids = floatId ? [floatId] : tool === 'select' && !singleLine ? selection.filter((id) => id !== editingTextId) : [];
+    const ids = floatId ? [floatId] : tool === 'select' && !singleLine ? selection.filter((id) => id !== editingTextId)
+      : hoveredText ? [hoveredText.id] : [];
     const nodes = ids.map((id) => stage.findOne('#' + id)).filter(Boolean) as Konva.Node[];
     tr.nodes(nodes);
     tr.getLayer()?.batchDraw();
@@ -337,26 +353,26 @@ export function EditorStage() {
   }, []);
 
   // ── text editing ─────────────────────────────────────────────────
-  const beginTextEdit = (a: Annotation, isNew: boolean) => {
-    setTextEdit({ a, isNew });
+  const beginTextEdit = (a: Annotation, isNew: boolean, at: Pt | null = null) => {
+    setTextEdit({ a, isNew, at });
+    setHoverText(null);
     useStore.getState().setEditingText(a.id);
     useStore.getState().setSelection(isNew ? [] : [a.id]);
   };
 
-  const endTextEdit = (text: string | null) => {
+  const endTextEdit = (next: Annotation) => {
     const te = textEdit;
     setTextEdit(null);
-    useStore.getState().setEditingText(null);
-    if (!te || text === null) return;
     const s = useStore.getState();
-    const empty = text.trim() === '' && te.a.type === 'text';
+    s.setEditingText(null);
+    if (!te) return;
+    const empty = !next.props.text?.trim() && next.type === 'text';
     if (te.isNew) {
-      // Formatting changed while typing (options bar) lands in the tool style.
-      if (!empty) s.addAnnotation({ ...te.a, style: { ...s.toolStyles[te.a.type] }, props: { ...te.a.props, text } });
+      if (!empty) s.addAnnotation(next);
     } else if (empty) {
-      s.removeAnnotations([te.a.id]);
-    } else if (text !== te.a.props.text) {
-      s.updateAnnotations([te.a.id], (a) => ({ ...a, props: { ...a.props, text } }));
+      s.removeAnnotations([next.id]);
+    } else {
+      s.updateAnnotations([next.id], (a) => (sameText(a, next) ? a : next));
     }
   };
 
@@ -373,7 +389,7 @@ export function EditorStage() {
   };
 
   /** Form tool: a tick, cross, dot or date centred on the tap; typed text; or the saved signature. */
-  const placeFormStamp = (at: Pt, annotNode: Konva.Node | null | undefined) => {
+  const placeFormStamp = (p: Pt, at: Pt, annotNode: Konva.Node | null | undefined) => {
     const s = useStore.getState();
     const kind = s.formKind;
     const frame = uprightFrame(transforms);
@@ -386,8 +402,8 @@ export function EditorStage() {
     if (kind === 'text') {
       const existing = annotNode && s.annotations.find((a) => a.id === annotNode.id());
       act.current = existing && (existing.type === 'text' || existing.type === 'callout')
-        ? { kind: 'text', a: existing, isNew: false }
-        : { kind: 'text', a: { ...newAnnotation('text', at), props: { text: '' } }, isNew: true };
+        ? { kind: 'text', a: existing, isNew: false, start: p, startDoc: at }
+        : { kind: 'text', a: { ...newAnnotation('text', at), props: { text: '' } }, isNew: true, start: p, startDoc: at };
       return;
     }
     const style = s.toolStyles.text;
@@ -448,7 +464,10 @@ export function EditorStage() {
   };
 
   const onStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
-    if (textEdit) return; // blur of the textarea commits it
+    if (textEdit) { // a click outside finishes the text
+      textSession.current?.finish();
+      return;
+    }
     const evt = e.evt;
     if (evt.type === 'mousedown' && performance.now() - lastTouch.current < 1000) return; // emulated after a tap
     const p = pointerFromEvent(evt);
@@ -564,8 +583,8 @@ export function EditorStage() {
       const existing = annotNode && s.annotations.find((a) => a.id === annotNode.id());
       // Opened on pointer-up: opening now would lose focus to this mousedown.
       act.current = existing && (existing.type === 'text' || existing.type === 'callout')
-        ? { kind: 'text', a: existing, isNew: false }
-        : { kind: 'text', a: { ...newAnnotation('text', docPt), props: { text: '' } }, isNew: true };
+        ? { kind: 'text', a: existing, isNew: false, start: p, startDoc: docPt }
+        : { kind: 'text', a: { ...newAnnotation('text', docPt), props: { text: '' } }, isNew: true, start: p, startDoc: docPt };
       return;
     }
 
@@ -575,7 +594,7 @@ export function EditorStage() {
     }
 
     if (tool === 'form') {
-      placeFormStamp(docPt, annotNode);
+      placeFormStamp(p, docPt, annotNode);
       return;
     }
 
@@ -643,6 +662,18 @@ export function EditorStage() {
     return null;
   };
 
+  type TextPress = Extract<Interaction, { kind: 'text' }>;
+  /** Text tool: the box dragged out so far. */
+  const textBoxAt = (a: TextPress, p: Pt): Annotation => {
+    const dx = (p.x - a.start.x) / zoom, dy = (p.y - a.start.y) / zoom;
+    const origin = annotationTransform(a.a).point({ x: Math.min(0, dx), y: Math.min(0, dy) });
+    return { ...a.a, x: origin.x, y: origin.y, props: { ...a.a.props, w: Math.abs(dx), h: Math.abs(dy) } };
+  };
+  const movedText = (a: TextPress, p: Pt): Annotation => {
+    const d = screenToDoc(p);
+    return { ...a.a, x: a.a.x + d.x - a.startDoc.x, y: a.a.y + d.y - a.startDoc.y };
+  };
+
   // Window-level move/up so drags keep working outside the canvas.
   useEffect(() => {
     const move = (e: PointerEvent) => {
@@ -653,6 +684,14 @@ export function EditorStage() {
         useStore.getState().setView(zoom, { x: a.startPan.x + p.x - a.start.x, y: a.startPan.y + p.y - a.start.y });
       } else if (a.kind === 'marquee') {
         setMarquee({ a: a.start, b: p });
+      } else if (a.kind === 'text') {
+        if (!a.moved && Math.hypot(p.x - a.start.x, p.y - a.start.y) < (e.pointerType === 'touch' ? 10 : 5)) return;
+        a.moved = true;
+        if (!a.isNew) setOverride(movedText(a, p));
+        else {
+          const box = textBoxAt(a, p);
+          setDraft({ ...box, type: 'rect', style: { ...box.style, stroke: '#0a84ff', strokeWidth: 1 / zoom / doc.unit, fill: null, cornerRadius: 0, opacity: 1 } });
+        }
       } else if (a.kind === 'draw') {
         setDraft(updateDraw(p, e.shiftKey, false));
       } else if (a.kind === 'pixsel') {
@@ -682,7 +721,17 @@ export function EditorStage() {
       const p = pointerFromEvent(e);
       const s = useStore.getState();
       if (a.kind === 'text') {
-        beginTextEdit(a.a, a.isNew);
+        setDraft(null);
+        setOverride(null);
+        if (!a.moved) return beginTextEdit(a.a, a.isNew, { x: e.clientX, y: e.clientY });
+        if (!a.isNew) {
+          const to = movedText(a, p);
+          s.updateAnnotations([a.a.id], (x) => ({ ...x, x: to.x, y: to.y }));
+          return;
+        }
+        const box = textBoxAt(a, p);
+        const big = box.props.w! * zoom >= 12 && box.props.h! * zoom >= 8;
+        beginTextEdit(big ? box : a.a, true);
         return;
       }
       if (a.kind === 'mask-erase') {
@@ -765,7 +814,24 @@ export function EditorStage() {
     const node = e.target.findAncestor('.annot', true);
     if (!node) return;
     const a = useStore.getState().annotations.find((x) => x.id === node.id());
-    if (a && (a.type === 'text' || a.type === 'callout')) beginTextEdit(a, false);
+    if (a && (a.type === 'text' || a.type === 'callout')) beginTextEdit(a, false, { x: e.evt.clientX, y: e.evt.clientY });
+  };
+
+  /** Text tool: pointing at text shows its handles; they stay while the pointer is on or near them. */
+  const onStageMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const tr = trRef.current;
+    if (tool !== 'text' || textEdit || act.current || spaceHeld || !tr || tr.isTransforming()) return;
+    if (e.target.getParent() === tr) return;
+    const id = e.target.findAncestor('.annot', true)?.id();
+    if (id && useStore.getState().annotations.find((a) => a.id === id)?.type === 'text') {
+      setHoverText(id);
+      return;
+    }
+    if (!hoverText) return;
+    const p = pointerFromEvent(e.evt);
+    const r = tr.getClientRect();
+    const near = 8;
+    if (p.x < r.x - near || p.x > r.x + r.width + near || p.y < r.y - near || p.y > r.y + r.height + near) setHoverText(null);
   };
 
   // ── drag / transform commits ─────────────────────────────────────
@@ -828,10 +894,37 @@ export function EditorStage() {
     s.commit((sn) => ({ ...sn, annotations: sn.annotations.map((x) => (x.id === a.id ? next : x)) }), `float:${a.id}`, true);
   };
 
+  /** Resizing a text box re-flows its text as you drag (Shift on a corner scales the letters instead). */
+  const onTextTransform = (e: Konva.KonvaEventObject<Event>) => {
+    const tr = trRef.current;
+    const anchor = tr?.getActiveAnchor();
+    const node = tr?.nodes()[0];
+    if (!handledText || !node || !anchor || anchor === 'rotater') return;
+    const { from, shown } = liveText.current ?? { from: handledText, shown: handledText };
+    const corner = CORNER_ANCHORS.includes(anchor);
+    if (corner && !isTextBox(from)) return; // scaled as a whole, see onTransformEnd
+    const size = layoutText(shown, doc.unit);
+    const w = size.w * Math.abs(node.scaleX()), h = size.h * Math.abs(node.scaleY());
+    const at = { x: node.x(), y: node.y() };
+    const next = corner && (e.evt as MouseEvent | undefined)?.shiftKey
+      ? { ...scaleText(from, w / layoutText(from, doc.unit).w), ...at }
+      : resizeTextBox(from, doc.unit, anchor, w, h, at);
+    node.setAttrs({ x: next.x, y: next.y, scaleX: from.scaleX, scaleY: from.scaleY });
+    liveText.current = { from, shown: next };
+    flushSync(() => setOverride(next)); // the handles measure the new size straight away
+  };
+
   const onTransformEnd = () => {
     const tr = trRef.current;
     if (!tr) return;
     const s = useStore.getState();
+    if (liveText.current) {
+      const next = liveText.current.shown;
+      liveText.current = null;
+      setOverride(null);
+      s.updateAnnotations([next.id], () => next);
+      return;
+    }
     const changes = new Map<string, Annotation>();
     for (const node of tr.nodes()) {
       const a = s.annotations.find((x) => x.id === node.id());
@@ -839,6 +932,10 @@ export function EditorStage() {
       const fx = Math.abs(node.scaleX()), fy = Math.abs(node.scaleY());
       node.scaleX(a.scaleX);
       node.scaleY(a.scaleY);
+      if (a.type === 'text') {
+        changes.set(a.id, { ...scaleText(a, Math.sqrt(fx * fy)), x: node.x(), y: node.y(), rotation: node.rotation() });
+        continue;
+      }
       const p = { ...a.props };
       const style = { ...a.style };
       if (p.points) p.points = p.points.map((v, i) => (i % 2 === 0 ? v * fx : v * fy));
@@ -846,7 +943,7 @@ export function EditorStage() {
       if (p.h !== undefined) p.h *= fy;
       if (p.tx !== undefined) p.tx *= fx;
       if (p.ty !== undefined) p.ty *= fy;
-      if (a.type === 'text' || a.type === 'step') style.fontSize = Math.max(4, style.fontSize * Math.sqrt(fx * fy));
+      if (a.type === 'step') style.fontSize = Math.max(4, style.fontSize * Math.sqrt(fx * fy));
       changes.set(a.id, { ...a, x: node.x(), y: node.y(), rotation: node.rotation(), props: p, style });
     }
     s.updateAnnotations([...changes.keys()], (a) => changes.get(a.id) ?? a);
@@ -1027,14 +1124,11 @@ export function EditorStage() {
 
   const tr0IsProxy = () => trRef.current?.nodes()[0] === selProxyRef.current;
 
-  const textEditStyleAnn = textEdit
-    ? (annotations.find((a) => a.id === textEdit.a.id) ?? { ...textEdit.a, style: toolStyles[textEdit.a.type] })
-    : null;
-
   return (
     <div className="canvas-wrap" ref={wrapRef} style={{ cursor, touchAction: 'none' }} onContextMenu={(e) => e.preventDefault()}
       onMouseMove={onPointerTrack} onMouseLeave={() => {
         useStore.getState().setPointer(null);
+        if (!trRef.current?.isTransforming()) setHoverText(null);
         if (brushRef.current) brushRef.current.style.display = 'none';
       }}>
       <Stage
@@ -1046,6 +1140,7 @@ export function EditorStage() {
         x={pan.x}
         y={pan.y}
         onMouseDown={onStageMouseDown}
+        onMouseMove={onStageMouseMove}
         onPointerDown={onStagePointerDown}
         onDblClick={onDblClick}
         onDblTap={onDblClick as unknown as (e: Konva.KonvaEventObject<TouchEvent>) => void}
@@ -1119,8 +1214,10 @@ export function EditorStage() {
             borderEnabled={!selProxyRect || !!selGesture}
             rotateEnabled={pixelHandles || !regionSelected}
             flipEnabled={false}
-            keepRatio={!pixelHandles && ratioLocked}
-            enabledAnchors={!pixelHandles && ratioLocked ? CORNER_ANCHORS : ALL_ANCHORS}
+            keepRatio={!pixelHandles && (handledText ? !isTextBox(handledText) : ratioLocked)}
+            enabledAnchors={pixelHandles ? ALL_ANCHORS
+              : handledText ? (isTextBox(handledText) ? ALL_ANCHORS : TEXT_ANCHORS)
+              : ratioLocked ? CORNER_ANCHORS : ALL_ANCHORS}
             ignoreStroke
             anchorSize={touchUI ? 18 : 9}
             anchorCornerRadius={2}
@@ -1129,7 +1226,7 @@ export function EditorStage() {
             rotationSnaps={[0, 45, 90, 135, 180, 225, 270, 315]}
             boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 4 || Math.abs(newBox.height) < 4 ? oldBox : newBox)}
             onTransformStart={() => selProxyRef.current && tr0IsProxy() && onSelProxyTransformStart()}
-            onTransform={() => selProxyRef.current && tr0IsProxy() && onSelProxyTransform()}
+            onTransform={(e) => (selProxyRef.current && tr0IsProxy() ? onSelProxyTransform() : onTextTransform(e))}
             onTransformEnd={() => (selProxyRef.current && tr0IsProxy() ? onSelProxyTransformEnd() : onTransformEnd())}
           />
           {cropDraft && (
@@ -1160,13 +1257,14 @@ export function EditorStage() {
           )}
         </Layer>
       </Stage>
-      {textEdit && textEditStyleAnn && (
+      {textEdit && (
         <TextEditor
           key={textEdit.a.id}
-          a={{ ...textEditStyleAnn, props: { ...textEditStyleAnn.props, text: textEdit.a.props.text } }}
+          a={textEdit.a}
           doc={doc}
-          screen={docToScreen(doc, transforms, zoom, pan).multiply(annotationTransform(textEdit.a))}
+          view={docToScreen(doc, transforms, zoom, pan)}
           zoom={zoom}
+          at={textEdit.at}
           onDone={endTextEdit}
         />
       )}

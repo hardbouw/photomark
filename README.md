@@ -88,7 +88,7 @@ The signed APK is written to `src-tauri/gen/android/app/build/outputs/apk/univer
 | | | ⌥⌘C | Canvas size |
 | | | ⌥⇧⌘B | AI cut-out |
 
-Selections work like Microsoft Paint: drag inside a selection to move it (⌥-drag moves a copy), drag its handles to stretch or rotate the selected pixels (hold ⇧ on a corner handle to keep the proportions), ⌫ fills it with the background colour (Colour 2), Esc / Enter / clicking outside places it. With a selection active, Rotate and Flip apply to the selection. *Transparent selection* (Selection menu, or the options bar while a selection tool is active) leaves background-coloured pixels out when moving or pasting; near matches count too, so off-white scans and JPEGs key out cleanly.
+Selections work like Microsoft Paint: drag inside a selection to move it (⌥-drag moves a copy), drag its handles to stretch or rotate the selected pixels (hold ⇧ on a corner handle to keep the proportions), ⌫ fills it with the background colour (Colour 2), Esc / Enter / clicking outside places it. With a selection active, Rotate and Flip apply to the selection. *Transparent selection* (Selection menu, or the options bar while a selection tool is active) leaves background-coloured pixels out when moving or pasting; near matches count too, so off-white scans and JPEGs key out cleanly. With it off, *Background* in the options bar changes the background colour of the selected area (the main colour along its edges).
 
 ### Transparency
 
@@ -107,6 +107,13 @@ Ported from Toolify's Image Preparer:
 - **Fill in form** (O): tap to place a tick, cross, dot or today's date centred on the box, type text, or stamp your signature (drawn once, kept on the device). Colour, font and size follow the Text style.
 - **Export** can save smaller copies: full size, 75 %, 50 %, 25 % or a custom width.
 - AI *generative expand* (inventing new picture content around the photo) is not included: it needs a cloud image model, an API key and an upload of the photo.
+
+### Text
+
+- With the Text tool (T), click to type there, or drag to make a text box of that size (text wraps inside it and the box grows when needed). A click outside, Esc or ⌘↩ finishes.
+- Point at existing text to see its nodes. On a text box every node resizes the box (Shift on a corner also scales the letters); on free text the corners scale the letters and the side nodes turn it into a box. Drag the text itself to move it, click it to edit.
+- Highlight letters and use the options bar or Colour 1 to style just those; with nothing highlighted, the style applies to what you type next. ⌘B / ⌘I / ⌘U work too.
+- **Aa Bb** changes the highlighted text (or all of it) to Proper Case, or from its menu to Sentence case, with the first letters in bold and the rest normal. Words in capitals such as PDF are kept.
 
 Shift snaps lines and arrows to 45°, makes rectangles square and ellipses round, and makes the highlighter draw a straight line.
 

@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import {
-  type Adjustments, type AlphaMask, type Annotation, type Doc, type Rect, type SelShape, type Snapshot, type Style, type Transforms,
+  type Adjustments, type AlphaMask, type Annotation, type Doc, type Rect, type SelShape, type AnnotationType, type Snapshot, type Style, type Transforms,
   emptyTransforms, outputSize,
 } from './model';
 import { History } from './history';
+import { styleWhole } from '../canvas/richText';
+import { textSession } from '../canvas/textSession';
 import {
   DEFAULT_PAINT_PREFS, type PaintPrefs, type StyleKey, type ToolId, loadPaintPrefs, loadToolStyles, savePaintPrefs, saveToolStyles, styleKeyFor,
 } from '../tools/tools';
@@ -18,7 +20,11 @@ export type DialogKind = 'export' | 'resize' | 'colors' | 'new' | 'adjust' | 'ca
  */
 export type PixelSel =
   | { kind: 'outline'; sel: SelShape }
-  | { kind: 'float'; id: string; source: HTMLCanvasElement };
+  | {
+    kind: 'float'; id: string; source: HTMLCanvasElement;
+    shaped?: boolean; // lifted from a free-form or inverted outline: transparent pixels lie outside it
+    bg?: string | null; // colour its background was changed to
+  };
 
 type State = PaintPrefs & {
   doc: Doc | null;
@@ -47,6 +53,8 @@ type State = PaintPrefs & {
   cropDraft: Rect | null; // non-null while the crop tool is active
   cropRatio: string;
   editingTextId: string | null;
+  /** Formatting at the caret or of the highlighted letters while text is being edited. */
+  textFmt: { type: AnnotationType; style: Style } | null;
   stepSeq: number;
   savePath: string | null;
   dialog: DialogKind;
@@ -65,6 +73,8 @@ type Actions = {
   redo: () => void;
   setTool: (t: ToolId) => void;
   setStyle: (patch: Partial<Style>) => void;
+  /** Makes a style the starting point for new objects of this type. */
+  rememberStyle: (type: StyleKey, patch: Partial<Style>) => void;
   setSelection: (ids: string[]) => void;
   setViewport: (w: number, h: number) => void;
   setView: (zoom: number, pan: { x: number; y: number }) => void;
@@ -128,6 +138,7 @@ export const useStore = create<Store>((set, get) => ({
   cropDraft: null,
   cropRatio: 'free',
   editingTextId: null,
+  textFmt: null,
   stepSeq: 1,
   savePath: null,
   dialog: null,
@@ -222,12 +233,19 @@ export const useStore = create<Store>((set, get) => ({
     if (wasCrop) get().fit();
   },
 
+  rememberStyle: (type, patch) => {
+    const toolStyles = { ...get().toolStyles, [type]: { ...get().toolStyles[type], ...patch } };
+    saveToolStyles(toolStyles);
+    set({ toolStyles });
+  },
+
   setStyle: (patch) => {
+    if (textSession.current) return textSession.current.apply(patch);
     const s = get();
     const selected = s.annotations.filter((a) => s.selection.includes(a.id));
     if (selected.length) {
       const ids = selected.map((a) => a.id);
-      get().updateAnnotations(ids, (a) => ({ ...a, style: { ...a.style, ...patch } }),
+      get().updateAnnotations(ids, (a) => styleWhole(a, patch),
         `style:${Object.keys(patch).join(',')}:${ids.join(',')}`);
       // Remember as the last-used style for those tools as well.
       const styles = { ...s.toolStyles };

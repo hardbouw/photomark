@@ -109,6 +109,31 @@ async function blankWithSquare() {
   await frame();
 }
 
+// ---------- text helpers ----------
+const editor = () => document.querySelector('.text-editor');
+function typeText(t) {
+  editor().focus();
+  document.execCommand('insertText', false, t);
+}
+async function finishText() {
+  editor().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await sleep(120);
+}
+async function highlight(from, to) {
+  const spots = [];
+  const walk = document.createTreeWalker(editor(), NodeFilter.SHOW_TEXT);
+  let at = 0;
+  while (walk.nextNode()) {
+    const n = walk.currentNode, len = n.nodeValue.length;
+    for (const o of [from, to]) if (o >= at && o <= at + len && spots.length < 2 && (o === from ? spots.length === 0 : spots.length === 1)) spots.push([n, o - at]);
+    at += len;
+  }
+  getSelection().setBaseAndExtent(...spots[0], ...spots[1]);
+  await frame();
+}
+const titled = (t) => [...document.querySelectorAll('button')].find((b) => b.title.startsWith(t));
+const boldLetters = (a) => (a.props.runs ?? [{ t: a.props.text }]).filter((r) => r.f?.bold ?? a.style.bold).map((r) => r.t).join('|');
+
 // ---------- tests ----------
 const tests = [];
 const T = (id, name, fn) => tests.push({ id, name, fn });
@@ -210,17 +235,13 @@ T('AT-09', 'Text tool: click, type, finish', async () => {
   key('t');
   await click([600, 1300]);
   await sleep(150);
-  const ta = document.querySelector('textarea');
-  expect(ta, 'a text editor opens');
-  ta.focus();
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-  setter.call(ta, 'Hello AT');
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
-  ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  ta.blur();
-  await sleep(150);
+  const ed = editor();
+  expect(ed, 'a text editor opens');
+  typeText('Hello AT');
+  await finishText();
   const t = st().annotations.find((a) => a.type === 'text');
   expect(t && t.props.text === 'Hello AT', `text annotation: ${JSON.stringify(t?.props)}`);
+  expect(t.props.w === undefined, 'a click makes free-standing text, not a box');
 });
 
 T('AT-10', 'Select, duplicate (⌘D) and delete (⌫) objects', async () => {
@@ -426,6 +447,92 @@ T('AT-23', 'Narrow window: nothing spills off-screen and the ribbon can be scrol
   expect(colours.right <= window.innerWidth + 1, `Colours group reachable (right edge ${Math.round(colours.right)})`);
   expect(document.querySelector('.ribbon-scroll.left') && !document.querySelector('.ribbon-scroll.right'), 'at the end only the left arrow shows');
   ribbon.scrollLeft = 0;
+});
+
+T('AT-24', 'Text tool: dragging makes a text box of that size, and text wraps inside it', async () => {
+  await fresh();
+  key('t');
+  await drag([600, 1200], [1200, 1700]);
+  expect(editor(), 'a text editor opens');
+  typeText('one two three four five six seven eight nine ten eleven twelve');
+  const shown = editor().getBoundingClientRect().height / st().zoom;
+  await finishText();
+  const a = st().annotations[0];
+  expect(Math.abs(a.props.w - 600) < 8 && Math.abs(a.props.h - 500) < 8, `box ${a.props.w}×${a.props.h}`);
+  expect(Math.abs(shown - 500) < 12, `editor height ${shown}`);
+  const out = await output();
+  const red = (r) => { const d = out.getContext('2d').getImageData(r.x, r.y, r.w, r.h).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 220 && d[i + 1] < 90 && d[i + 2] < 90) n++; return n; };
+  expect(red({ x: 600, y: 1265, w: 600, h: 60 }) > 50, 'a second line is drawn');
+  expect(red({ x: 1210, y: 1200, w: 900, h: 500 }) === 0, 'nothing is drawn outside the box');
+});
+
+T('AT-25', 'Text tool: pointing at text shows its nodes; a side node resizes the box, a drag moves it', async () => {
+  await fresh();
+  key('t');
+  await drag([600, 1200], [1200, 1700]);
+  typeText('alpha beta gamma delta');
+  await finishText();
+  const hover = async (p) => { const [x, y] = toClient(...p); fire('pointermove', x, y); fire('mousemove', x, y, null, { buttons: 0 }); await sleep(80); };
+  await hover([900, 1400]);
+  await drag([1200, 1450], [900, 1450]);
+  let a = st().annotations[0];
+  expect(Math.abs(a.props.w - 300) < 15 && a.style.fontSize === st().toolStyles.text.fontSize, `resized to ${a.props.w}, font ${a.style.fontSize}`);
+  expect(!editor(), 'resizing does not open the editor');
+  await drag([700, 1400], [800, 1500]);
+  a = st().annotations[0];
+  expect(Math.abs(a.x - 700) < 8 && Math.abs(a.y - 1300) < 8, `moved to ${a.x}, ${a.y}`);
+  cmd('z'); cmd('z'); await frame();
+  expect(Math.abs(st().annotations[0].props.w - 600) < 8, 'both are undoable');
+});
+
+T('AT-26', 'Text: letters are styled one by one', async () => {
+  await fresh();
+  key('t');
+  await click([600, 1300]);
+  typeText('Hello');
+  await highlight(0, 1);
+  titled('Bold').click(); await frame();
+  expect(getSelection().toString() === 'H', `selection kept: "${getSelection()}"`);
+  await finishText();
+  const a = st().annotations[0];
+  expect(boldLetters(a) === 'H' && !a.style.bold, `bold: ${JSON.stringify(a.props.runs)}`);
+  expect(!st().toolStyles.text.bold, 'the next text does not start bold');
+});
+
+T('AT-27', 'Text: Proper Case and Sentence case with bold first letters, on the highlighted text', async () => {
+  await fresh();
+  key('t');
+  await click([300, 1300]);
+  typeText('the quick fox. it ran to the USA');
+  await highlight(4, 13);
+  titled('Proper Case').click(); await frame();
+  expect(editor().textContent === 'the Quick Fox. it ran to the USA', editor().textContent);
+  await highlight(0, 32);
+  titled('Proper Case').closest('.split').querySelector('.split-chev').click(); await frame();
+  [...document.querySelectorAll('.menu-item')].find((b) => b.textContent.startsWith('Sentence case')).click(); await frame();
+  await finishText();
+  const a = st().annotations[0];
+  expect(a.props.text === 'The quick fox. It ran to the USA', a.props.text);
+  expect(boldLetters(a) === 'T|I', `bold: ${boldLetters(a)}`);
+});
+
+T('AT-28', 'Opaque selection: its background colour can be changed, and undone in one step', async () => {
+  await blankWithSquare();
+  st().setPaintPrefs({ transparentSel: false });
+  key('s');
+  await drag([250, 150], [550, 450]);
+  const open = async () => { [...document.querySelectorAll('.ob-select .dd-trigger')].find((b) => b.textContent.startsWith('Background')).click(); await frame(); };
+  await open();
+  document.querySelector('.sel-bg-grid button[title="#22b14c"]').click(); await frame();
+  let out = await output();
+  expect(close(px(out, 270, 170).slice(0, 3), hexRgb('#22b14c')), `background ${px(out, 270, 170)}`);
+  expect(close(px(out, 400, 300).slice(0, 3), hexRgb('#1040c0')), `subject ${px(out, 400, 300)}`);
+  expect(close(px(out, 200, 100).slice(0, 3), [255, 255, 255]), 'outside the selection is unchanged');
+  document.querySelector('.sel-bg-grid button[title="#fff200"]').click(); await frame();
+  out = await output();
+  expect(close(px(out, 270, 170).slice(0, 3), hexRgb('#fff200')), `second colour ${px(out, 270, 170)}`);
+  cmd('z'); await frame();
+  expect(st().annotations.length === 0, 'one undo restores the picture');
 });
 
 // ---------- phone layout (open /?mobile): no keyboard shortcuts, tools are picked from the bottom tabs ----------

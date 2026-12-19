@@ -195,10 +195,93 @@ export function keyOut(src: HTMLCanvasElement, hex: string, tolerance = 40): HTM
   return out;
 }
 
-const floatImage = (source: HTMLCanvasElement) => {
+/** The colour most of the edge pixels have (of all pixels, when the edges are transparent). */
+function backgroundOf(d: Uint8ClampedArray, w: number, h: number): [number, number, number] | null {
+  const bins = new Map<number, { n: number; r: number; g: number; b: number }>();
+  const add = (x: number, y: number) => {
+    const i = (y * w + x) * 4;
+    if (d[i + 3] < 128) return;
+    const key = ((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4);
+    const e = bins.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
+    e.n++; e.r += d[i]; e.g += d[i + 1]; e.b += d[i + 2];
+    bins.set(key, e);
+  };
+  for (let x = 0; x < w; x++) { add(x, 0); add(x, h - 1); }
+  for (let y = 1; y < h - 1; y++) { add(0, y); add(w - 1, y); }
+  if (!bins.size) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) add(x, y);
+  const top = [...bins.values()].sort((p, q) => q.n - p.n)[0];
+  return top ? [top.r / top.n, top.g / top.n, top.b / top.n] : null;
+}
+
+/**
+ * Copy with its background changed to another colour. The background is the main colour along the edges, within
+ * `tolerance` like keyOut. Blended pixels next to it (smooth letter edges) are re-blended onto the new
+ * colour, so no halo of the old one is left. Transparent pixels are filled too, unless `shaped`.
+ */
+export function recolourBackground(src: HTMLCanvasElement, hex: string, shaped = false, tolerance = 40): HTMLCanvasElement {
+  const w = src.width, h = src.height;
+  const out = makeCanvas(w, h);
+  const ctx = out.getContext('2d')!;
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const to = hexToRgb(hex);
+  const bg = backgroundOf(d, w, h);
+  if (bg) {
+    const diff = new Uint8Array(w * h);
+    for (let p = 0, i = 0; p < diff.length; p++, i += 4) {
+      diff[p] = d[i + 3] === 0 ? 0 : Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x, i = p * 4;
+        let keep = 0; // share of the pixel that is subject rather than background
+        if (diff[p] > tolerance) {
+          let max = diff[p], edge = false;
+          for (let v = Math.max(0, y - 2); v <= Math.min(h - 1, y + 2); v++) {
+            for (let u = Math.max(0, x - 2); u <= Math.min(w - 1, x + 2); u++) {
+              const n = diff[v * w + u];
+              if (n > max) max = n;
+              if (n <= tolerance && Math.abs(u - x) < 2 && Math.abs(v - y) < 2) edge = true;
+            }
+          }
+          if (!edge) continue;
+          keep = diff[p] / max;
+        }
+        // Shifting (not replacing) keeps the light noise and shading of scans.
+        for (let c = 0; c < 3; c++) d[i + c] += (to[c] - bg[c]) * (1 - keep);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  if (!shaped) {
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.fillStyle = hex;
+    ctx.fillRect(0, 0, w, h);
+  }
+  return out;
+}
+
+const floatImage = (source: HTMLCanvasElement, bg?: string | null, shaped?: boolean) => {
   const s = st();
-  return s.transparentSel ? keyOut(source, s.bgColor) : source;
+  if (s.transparentSel) return keyOut(source, s.bgColor);
+  return bg ? recolourBackground(source, bg, shaped) : source;
 };
+
+/** Changes the background colour of the selected pixels (null: back to what it was). One undo step. */
+export function setSelectionBackground(bg: string | null) {
+  const s = st();
+  const shape = s.pixelSel?.kind === 'outline' ? s.pixelSel.sel : null;
+  if (!bg && shape) return;
+  if (!liftSelection()) return;
+  const ps = st().pixelSel;
+  if (ps?.kind !== 'float') return;
+  const img = floatImage(ps.source, bg, ps.shaped);
+  s.commit((sn) => ({
+    ...sn, annotations: sn.annotations.map((a) => (a.id === ps.id ? { ...a, props: { ...a.props, img } } : a)),
+  }), `float:${ps.id}`, true);
+  s.setPixelSel({ ...ps, bg });
+}
 
 type Frame = { rotation: number; scaleX: 1 | -1; scaleY: 1 | -1 };
 const DOC_FRAME: Frame = { rotation: 0, scaleX: 1, scaleY: 1 };
@@ -234,7 +317,7 @@ export function liftSelection(copy = false): Annotation | null {
   const patch = makePatch(floatImage(canvas), rect.x, rect.y, DOC_FRAME);
   const added = copy ? [patch] : [areaFromSel(ps.sel, s.bgColor), patch];
   s.commit((sn) => ({ ...sn, annotations: [...sn.annotations, ...added] }), `float:${patch.id}`);
-  s.setPixelSel({ kind: 'float', id: patch.id, source: canvas });
+  s.setPixelSel({ kind: 'float', id: patch.id, source: canvas, shaped: !!ps.sel.path || ps.sel.invert });
   return patch;
 }
 
@@ -353,7 +436,7 @@ export function refreshFloatTransparency() {
   const s = st();
   const ps = s.pixelSel;
   if (ps?.kind !== 'float') return;
-  const img = floatImage(ps.source);
+  const img = floatImage(ps.source, ps.bg, ps.shaped);
   s.updateAnnotations([ps.id], (a) => ({ ...a, props: { ...a.props, img } }), `transparency:${ps.id}`);
 }
 

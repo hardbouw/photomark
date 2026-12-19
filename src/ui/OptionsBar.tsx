@@ -2,14 +2,16 @@ import type React from 'react';
 import type { Style } from '../doc/model';
 import { useStore } from '../doc/store';
 import { CROP_RATIOS } from '../canvas/EditorStage';
-import { refreshFloatTransparency } from '../canvas/pixels';
+import { refreshFloatTransparency, setSelectionBackground } from '../canvas/pixels';
 import { run } from '../commands';
-import { FONTS, FONT_SIZES, STYLE_FIELDS, type StyleKey, isSelectTool, styleKeyFor, toolDef, typeLabel } from '../tools/tools';
+import { FONTS, FONT_SIZES, PALETTE, STYLE_FIELDS, type StyleKey, isSelectTool, styleKeyFor, toolDef, typeLabel } from '../tools/tools';
 import { Icon } from './icons';
 import { Dropdown, MenuItem, keepFocus } from './Menu';
 import { MAX_FEATHER, MAX_TOLERANCE } from '../canvas/transparency';
 import { clearTransparency, removeBackground, setMatte, updateRemoval, wandDelete } from '../canvas/transparencyActions';
 import { aiCutout } from '../canvas/aiCutout';
+import { type CaseMode, boldCase } from '../canvas/richText';
+import { textSession } from '../canvas/textSession';
 import { FORM_KINDS } from '../tools/form';
 
 const st = () => useStore.getState();
@@ -46,6 +48,24 @@ function fontLabel(css: string) {
   return FONTS.find((f) => f.css === css)?.label ?? css.split(',')[0].replace(/"/g, '');
 }
 
+/** Proper / Sentence case with bold first letters: on the highlighted text, or on the selected text objects. */
+function applyCase(mode: CaseMode) {
+  if (textSession.current) return textSession.current.changeCase(mode);
+  const s = st();
+  s.updateAnnotations(s.selection, (a) => (a.props.text ? boldCase(a, 0, a.props.text.length, mode) : a));
+}
+
+function CaseButton() {
+  const usable = useStore((s) => !!s.textFmt || s.selection.length > 0);
+  return (
+    <Dropdown className="ob-case" disabled={!usable} split={() => applyCase('proper')} trigger={<span><b>A</b>a <b>B</b>b</span>}
+      title="Proper Case with bold first letters — highlight the text to change first">
+      <MenuItem label={<span><b>P</b>roper <b>C</b>ase, <b>E</b>ach <b>W</b>ord</span>} onSelect={() => applyCase('proper')} />
+      <MenuItem label={<span><b>S</b>entence case, first letter only</span>} onSelect={() => applyCase('sentence')} />
+    </Dropdown>
+  );
+}
+
 function TextControls({ style, isText }: { style: Style; isText: boolean }) {
   const set = (p: Partial<Style>) => st().setStyle(p);
   return (
@@ -70,6 +90,7 @@ function TextControls({ style, isText }: { style: Style; isText: boolean }) {
       <Toggle on={style.italic} title="Italic" onClick={() => set({ italic: !style.italic })}>{Icon.italic}</Toggle>
       <Toggle on={style.underline} title="Underline" onClick={() => set({ underline: !style.underline })}>{Icon.underline}</Toggle>
       <Toggle on={style.strike} title="Strikethrough" onClick={() => set({ strike: !style.strike })}>{Icon.strike}</Toggle>
+      <CaseButton />
       <Sep />
       <Toggle on={(style.align ?? 'left') === 'left'} title="Align left" onClick={() => set({ align: 'left' })}>{Icon.alignLeft}</Toggle>
       <Toggle on={style.align === 'center'} title="Align centre" onClick={() => set({ align: 'center' })}>{Icon.alignCenter}</Toggle>
@@ -112,6 +133,32 @@ function OutlineFill({ style, fill, outline }: { style: Style; fill: boolean; ou
   );
 }
 
+/** Background colour of the selected pixels (for opaque selections). */
+function SelectionBackground() {
+  const hasSel = useStore((s) => !!s.pixelSel);
+  const bg = useStore((s) => (s.pixelSel?.kind === 'float' ? s.pixelSel.bg ?? null : null));
+  const colour2 = useStore((s) => s.bgColor);
+  const custom = useStore((s) => s.customColors);
+  return (
+    <Dropdown className="ob-select" disabled={!hasSel} title="Change the background colour of the selected area" trigger={
+        <span className="ob-fill">Background: {bg ? <span className="ob-swatch" style={{ background: bg }} /> : 'Original'}</span>
+      }>
+        <MenuItem label="Original" checked={!bg || undefined} onSelect={() => setSelectionBackground(null)} />
+        <MenuItem icon={<span className="mi-swatch" style={{ background: colour2 }} />} label="Colour 2" onSelect={() => setSelectionBackground(colour2)} />
+        <div className="sel-bg-grid">
+          {[...PALETTE, ...custom].map((c, i) => (
+            <button key={i} className={`pal ${c === bg ? 'on' : ''}`} style={{ background: c }} title={c}
+              onMouseDown={keepFocus} onClick={() => setSelectionBackground(c)} />
+          ))}
+        </div>
+        <label className="sel-bg-any" onMouseDown={(e) => e.stopPropagation()}>
+          Any colour
+          <input type="color" value={bg ?? colour2} onChange={(e) => setSelectionBackground(e.target.value)} />
+        </label>
+    </Dropdown>
+  );
+}
+
 function SelectionOptions() {
   const hasSel = useStore((s) => !!s.pixelSel);
   const transparent = useStore((s) => s.transparentSel);
@@ -122,6 +169,7 @@ function SelectionOptions() {
         refreshFloatTransparency();
       }}>{Icon.transparent}</Toggle>
       <span className="ob-text">Transparent selection</span>
+      {!transparent && <SelectionBackground />}
       <Sep />
       <Btn title="Select all (⌘A)" onClick={() => run('select-all')}>Select all</Btn>
       <Btn title="Invert selection (⇧⌘I)" onClick={() => run('invert-selection')}>Invert</Btn>
@@ -283,7 +331,7 @@ export function OptionsBar() {
   const selection = useStore((s) => s.selection);
   const annotations = useStore((s) => s.annotations);
   const toolStyles = useStore((s) => s.toolStyles);
-  const editingId = useStore((s) => s.editingTextId);
+  const textFmt = useStore((s) => s.textFmt);
   if (!doc) return null;
 
   let content: React.ReactNode = null;
@@ -293,7 +341,7 @@ export function OptionsBar() {
   else if (tool === 'mask-eraser') content = <MaskEraserOptions />;
   else if (tool === 'picker' || tool === 'magnifier') content = <span className="ob-text muted">{toolDef(tool).hint}</span>;
   else {
-    const selected = annotations.filter((a) => selection.includes(a.id) || a.id === editingId);
+    const selected = textFmt ? [textFmt] : annotations.filter((a) => selection.includes(a.id));
     const key = styleKeyFor(tool);
     let types: StyleKey[];
     let style: Style;
