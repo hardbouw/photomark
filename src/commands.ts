@@ -1,4 +1,5 @@
 import { ask } from '@tauri-apps/plugin-dialog';
+import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { type Annotation, type Rotation, newId, outputSize } from './doc/model';
 import { useStore } from './doc/store';
@@ -22,7 +23,7 @@ export type CommandId =
   | 'crop' | 'resize' | 'rotate-left' | 'rotate-right' | 'flip-h' | 'flip-v'
   | 'zoom-fit' | 'zoom-100' | 'zoom-in' | 'zoom-out'
   | 'new-image' | 'rotate-180' | 'toggle-grid' | 'toggle-rulers' | 'toggle-status' | 'fullscreen' | 'edit-colors'
-  | 'remove-background' | 'clear-transparency' | 'ai-cutout' | 'adjust' | 'canvas-size' | 'about';
+  | 'remove-background' | 'clear-transparency' | 'ai-cutout' | 'adjust' | 'canvas-size' | 'about' | 'image-preparer';
 
 const st = () => useStore.getState();
 
@@ -147,8 +148,10 @@ export async function run(cmd: CommandId) {
       return;
     case 'quit':
       if (await confirmDiscard('Quit')) {
-        useStore.setState({ dirty: false });
-        if (isTauri()) await getCurrentWindow().destroy();
+        if (isTauri() && !(await invoke<boolean>('quit_app', { force: false }))
+          && (await ask('Image Preparer is still open. Work not exported there is lost. Quit anyway?', { title: 'PhotoMark', kind: 'warning', okLabel: 'Quit', cancelLabel: 'Cancel' }))) {
+          await invoke('quit_app', { force: true });
+        }
       }
       return;
     case 'undo':
@@ -226,6 +229,10 @@ export async function run(cmd: CommandId) {
       return s.setDialog('new');
     case 'about':
       return openAbout().catch((e) => s.showToast(String(e instanceof Error ? e.message : e)));
+    case 'image-preparer':
+      if (isTauri()) return invoke('open_image_preparer').catch((e) => s.showToast(`Image Preparer could not open: ${String(e)}`));
+      window.open('/image-preparer.html', 'image-preparer');
+      return;
     case 'edit-colors':
       return s.setDialog('colors');
     case 'toggle-grid':

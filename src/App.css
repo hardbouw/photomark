@@ -218,6 +218,7 @@ button.link:hover { text-decoration: underline; background: none; }
 .ob-check { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; }
 .ob-check input { accent-color: var(--accent); width: 15px; height: 15px; }
 .ob-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--border-strong); vertical-align: -2px; }
+.topbar .preparer-btn { width: auto; gap: 6px; padding: 0 10px; white-space: nowrap; flex-shrink: 0; }
 .sel-bg-grid { display: grid; grid-template-columns: repeat(10, 22px); gap: 4px; padding: 8px 10px; }
 .sel-bg-any { display: flex; align-items: center; justify-content: space-between; padding: 4px 12px 8px; }
 .ob-fill { display: inline-flex; align-items: center; gap: 6px; }

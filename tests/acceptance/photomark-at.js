@@ -535,6 +535,23 @@ T('AT-28', 'Opaque selection: its background colour can be changed, and undone i
   expect(st().annotations.length === 0, 'one undo restores the picture');
 });
 
+T('AT-29', 'Image Preparer: the button next to View opens it, and it loads', async () => {
+  await fresh();
+  const opened = [];
+  const real = window.open;
+  window.open = (u) => { opened.push(u); return null; };
+  try { document.querySelector('.preparer-btn').click(); await frame(); } finally { window.open = real; }
+  expect(opened[0] === '/image-preparer.html', `opened ${opened}`);
+  const f = document.createElement('iframe');
+  f.src = opened[0];
+  f.style.cssText = 'position:fixed;inset:0;width:1280px;height:860px';
+  document.body.append(f);
+  try {
+    for (let i = 0; i < 100 && !f.contentDocument?.querySelector('input[type=file]'); i++) await sleep(100);
+    expect(f.contentDocument.body.textContent.includes('Image Background & Resize Tool'), 'the editor is shown');
+  } finally { f.remove(); }
+});
+
 // ---------- phone layout (open /?mobile): no keyboard shortcuts, tools are picked from the bottom tabs ----------
 const mobileTests = [];
 const M = (id, name, fn) => mobileTests.push({ id, name, fn });

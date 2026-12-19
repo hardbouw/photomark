@@ -1,3 +1,6 @@
+#[cfg(desktop)]
+mod image_preparer;
+
 use tauri::AppHandle;
 use tauri::ipc::{InvokeBody, Request, Response};
 #[cfg(desktop)]
@@ -183,6 +186,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
             "Copy Result",
             Some("CmdOrCtrl+Shift+C"),
         )?)
+        .item(&item(app, "image-preparer", "Image Preparer…", None)?)
         .separator()
         .item(&item(
             app,
@@ -315,7 +319,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_http::init());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -324,7 +331,19 @@ pub fn run() {
             clipboard_read_image,
             encode_webp,
             write_cache_file,
-            open_url
+            open_url,
+            #[cfg(desktop)]
+            image_preparer::open_image_preparer,
+            #[cfg(desktop)]
+            image_preparer::quit_app,
+            #[cfg(desktop)]
+            image_preparer::write_file,
+            #[cfg(desktop)]
+            image_preparer::read_settings,
+            #[cfg(desktop)]
+            image_preparer::write_settings,
+            #[cfg(desktop)]
+            image_preparer::clear_settings
         ])
         .setup(|app| {
             #[cfg(desktop)]
@@ -332,7 +351,9 @@ pub fn run() {
                 let menu = build_menu(app.handle())?;
                 app.set_menu(menu)?;
                 app.on_menu_event(|app, event| {
-                    let _ = app.emit("menu", event.id().0.clone());
+                    if !image_preparer::handle_menu(app, &event.id().0) {
+                        let _ = app.emit("menu", event.id().0.clone());
+                    }
                 });
             }
             let _ = app;

@@ -115,6 +115,16 @@ Ported from Toolify's Image Preparer:
 - Highlight letters and use the options bar or Colour 1 to style just those; with nothing highlighted, the style applies to what you type next. ⌘B / ⌘I / ⌘U work too.
 - **Aa Bb** changes the highlighted text (or all of it) to Proper Case, or from its menu to Sentence case, with the first letters in bold and the rest normal. Words in capitals such as PDF are kept.
 
+### Image Preparer
+
+The Image Preparer button next to the View menu (also in the Mac's File menu) opens Image Preparer in its own window, on Mac and Linux. Its code is a copy of the Image-Preparer repo in `src/image-preparer/`; don't edit it there. To bring in a newer version:
+
+```bash
+npm run sync:image-preparer
+```
+
+Its native commands are in `src-tauri/src/image_preparer.rs`. AI Assist is optional and online; its settings are kept in `image-preparer-settings.json` in PhotoMark's config folder.
+
 Shift snaps lines and arrows to 45°, makes rectangles square and ellipses round, and makes the highlighter draw a straight line.
 
 ## About page

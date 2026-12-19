@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+/*
+ * Minimal global styles retained from the Toolify extraction.
+ * Only the pieces the Image Preparer actually uses are kept.
+ */
+
+:root {
+  --page-title-size: 30px;
+  --page-title-color: #020617;
+  --page-title-weight: 700;
+  --page-title-family: inherit;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.page-title {
+  font-size: var(--page-title-size);
+  color: var(--page-title-color);
+  font-weight: var(--page-title-weight);
+  font-family: var(--page-title-family);
+}
+
+.button-token-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: #dc2626;
+  color: #ffffff;
+  box-shadow: rgba(0, 0, 0, 0.15) 0 1px 2px;
+  transition:
+    background-color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    transform 220ms ease;
+}
+
+.button-token-close:hover:not(:disabled) {
+  background: #b91c1c;
+  color: #ffffff;
+  box-shadow: rgba(0, 0, 0, 0.2) 0 2px 6px;
+}
+
+.button-token-close:active:not(:disabled) {
+  background: #991b1b;
+  color: #ffffff;
+  box-shadow: rgba(0, 0, 0, 0.12) 0 1px 2px;
+}
+
+.button-token-close:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.3);
+}
+
+.button-token-close:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+  border-color: #cbd5e1;
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.button-token-close__icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}

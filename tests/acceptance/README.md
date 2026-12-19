@@ -85,6 +85,7 @@ Leave out the APK to test what is installed. `ONLY=A-05,A-10` runs some tests. A
 | AT-26 | Letters styled one by one |
 | AT-27 | Proper Case / Sentence case with bold first letters |
 | AT-28 | Background colour of an opaque selection, one undo step |
+| AT-29 | Image Preparer button next to View, and its window loads |
 | M-01…M-08 | Phone: rectangle, redact, blur, numbers, rotate + undo, crop, remove bg, hide/show bars |
 
 Not covered: the macOS menu, native clipboard, file dialogs and WebP export (they need the installed Mac app), two-finger pinch zoom on Android (adb can't send multi-touch), and the Fedora package.

@@ -42,6 +42,7 @@
      "Style text letter by letter: bold, italic, underline, strikethrough, colour, font and size apply to the highlighted letters",
      "A button that changes highlighted text to Proper Case or Sentence case, with the first letters in bold",
      "Selections: with Transparent selection off, change the background colour of the selected area",
+     "Image Preparer is now part of PhotoMark on Mac and Linux: the button next to View opens it in its own window",
      "Callouts: the tail no longer cuts into the box"
     ]
    },
@@ -93,7 +94,7 @@
      "intro": "It's built on these open-source libraries, under the Apache License 2.0 (the Tauri and Rust libraries are also available under the MIT License):",
      "libraries": [
       {
-       "name": "Tauri, with its dialog, file system and clipboard plugins",
+       "name": "Tauri, with its dialog, file system, clipboard and HTTP plugins",
        "by": "The Tauri Programme within The Commons Conservancy",
        "version": "2.13.0"
       },
@@ -157,7 +158,7 @@
      ]
     },
     {
-     "intro": "And these, under the MIT License:",
+     "intro": "And these, under the MIT License (Lucide: ISC; pako: MIT and Zlib):",
      "libraries": [
       {
        "name": "React and React DOM",
@@ -198,6 +199,26 @@
        "name": "ONNX Runtime Web",
        "by": "Microsoft",
        "version": "1.31.1"
+      },
+      {
+       "name": "Lucide icons (Image Preparer)",
+       "by": "Lucide Contributors",
+       "version": "1.94.0"
+      },
+      {
+       "name": "pako (Image Preparer)",
+       "by": "Vitaly Puzrin, Andrei Tuputcyn",
+       "version": "3.0.3"
+      },
+      {
+       "name": "UPNG.js (Image Preparer)",
+       "by": "Photopea",
+       "version": "2.1.0"
+      },
+      {
+       "name": "Tailwind CSS (Image Preparer)",
+       "by": "Tailwind Labs",
+       "version": "4.3.5"
       }
      ],
      "links": [

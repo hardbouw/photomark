@@ -1,17 +1,19 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()], // Tailwind: only the Image Preparer window uses it
 
   // Libraries go in their own files, so the app's own code stays small and the libraries are
   // cached separately from it.
   build: {
     rolldownOptions: {
+      input: ["index.html", "image-preparer.html"],
       output: {
         codeSplitting: {
           groups: [

@@ -81,6 +81,8 @@ export function TopBar() {
         <MenuSep />
         <MenuItem label="Full screen" shortcut={isMac ? '⌃⌘F' : 'F11'} onSelect={() => run('fullscreen')} />
       </Dropdown>
+      <button className="rb preparer-btn" title="Image Preparer — remove the background, position the subject and export an exact-size PNG (opens its own window)"
+        onMouseDown={keepFocus} onClick={() => run('image-preparer')}>{Icon.imagePreparer}Image Preparer</button>
       <div className="vsep" />
       <button className="rb small" disabled={off} title={`Save (${K('⌘S')})`} onMouseDown={keepFocus} onClick={() => run('save')}>{Icon.save}</button>
       <button className="rb small" disabled={!canUndo} title={`Undo (${K('⌘Z')})`} onMouseDown={keepFocus} onClick={() => run('undo')}>{Icon.undo}</button>

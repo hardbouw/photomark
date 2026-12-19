@@ -97,6 +97,12 @@ export const Icon = {
     <rect x="3" y="3" width="14" height="14" strokeDasharray="2.2 1.8" />
     <path d="M6 6h4v4H6zM10 10h4v4h-4z" fill="currentColor" stroke="none" opacity="0.55" />
   </>),
+  imagePreparer: svg(<>
+    <rect x="2.5" y="3.5" width="12" height="13" rx="1.5" />
+    <path d="m3 14 3.5-4 2.5 2.5 2-2 3.5 3.5" />
+    <circle cx="6.5" cy="7" r="1.2" fill={A} stroke={A} />
+    <path d="M16.5 2v5M14 4.5h5" stroke={A} strokeWidth="1.6" />
+  </>),
   removeBg: svg(<>
     <rect x="2.5" y="2.5" width="15" height="15" rx="1" strokeDasharray="2 1.7" />
     <path d="M5 5h3v3H5zM11 5h3v3h-3zM8 8h3v3H8zM5 11h3v3H5zM11 11h3v3h-3z" fill="currentColor" stroke="none" opacity="0.22" />
