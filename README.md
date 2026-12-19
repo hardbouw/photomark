@@ -14,7 +14,7 @@ The [latest release](https://github.com/hardbouw/photomark/releases/latest) is 0
 | Fedora (x86_64) | [PhotoMark-0.3.0-1.x86_64.rpm](https://github.com/hardbouw/photomark/releases/download/v0.3.0/PhotoMark-0.3.0-1.x86_64.rpm) (13 MB) |
 | Android | [PhotoMark-0.2.1.apk](https://github.com/hardbouw/photomark/releases/download/v0.2.1/PhotoMark-0.2.1.apk) (25 MB) |
 
-The Mac app is not notarised: the first time, right-click it and choose **Open**.
+The Mac app is not notarised, so macOS blocks it the first time. Open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway** (on macOS 14 and older, right-click the app and choose **Open**).
 
 > This repository is private: the download links need access to the repo.
 
@@ -129,7 +129,7 @@ npm run test:android   # needs a connected phone or emulator
 Android signing: the release key is never in the repo. `src-tauri/gen/android/app/build.gradle.kts` reads a `keystore.properties` file (keys `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) from an `android-signing/` folder next to the repo, or from the file named by the `PHOTOMARK_KEYSTORE_PROPERTIES` environment variable. Keep a backup of the keystore: updates only install over an existing copy when signed with the same key.
 
 ## Deployment notes
-- **macOS:** the app is ad-hoc signed, not notarised. A copy downloaded from elsewhere needs right-click, then Open, on first launch.
+- **macOS:** the app is ad-hoc signed, not notarised. A downloaded copy must be allowed once under System Settings → Privacy & Security (macOS 14 and older: right-click, then Open).
 - **Fedora:** install the RPM with `sudo dnf install ./PhotoMark-*.x86_64.rpm`. It is built on Fedora 43 so it also installs on newer releases. On Apple silicon the build container is emulated, so the first build is slow.
 - **Android:** sideload the APK from `releases/android/`. It needs Android 10 or newer.
 

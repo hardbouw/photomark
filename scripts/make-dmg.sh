@@ -22,7 +22,8 @@ APP="src-tauri/target/release/bundle/macos/PhotoMark.app"
 OUT="src-tauri/target/release/bundle/dmg/PhotoMark_${VERSION}_$(uname -m).dmg"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-cp -R "$APP" "$STAGE/"
+codesign --verify --deep --strict "$APP" # a half-signed app is refused as "damaged" once downloaded
+ditto "$APP" "$STAGE/PhotoMark.app"
 ln -s /Applications "$STAGE/Applications"
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
