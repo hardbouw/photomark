@@ -552,6 +552,32 @@ T('AT-29', 'Image Preparer: the button next to View opens it, and it loads', asy
   } finally { f.remove(); }
 });
 
+T('AT-30', 'Text tool: the empty field after a click can be resized, and text typed in it stays', async () => {
+  for (const [anchor, sx] of [['bottom-right', 1], ['top-left', -1], ['middle-right', 1]]) {
+    await fresh();
+    key('t');
+    await click([1200, 1300]);
+    const pull = async (dx, dy) => {
+      const n = document.querySelector(`.tf-node.${anchor}`);
+      n.setPointerCapture = () => {}; // made-up pointer events have no pointer to capture
+      const r = n.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const send = (type, cx, cy) => n.dispatchEvent(new PointerEvent(type, { clientX: cx, clientY: cy, button: 0, bubbles: true, cancelable: true, pointerId: 1 }));
+      send('pointerdown', x, y); send('pointermove', x + dx, y + dy); send('pointerup', x + dx, y + dy);
+      await frame();
+    };
+    const width = () => editor().getBoundingClientRect().width;
+    const w0 = width();
+    await pull(150 * sx, 60 * sx);
+    expect(Math.abs(width() - w0 - 150) < 3, `${anchor}: empty field went from ${w0} to ${width()}`);
+    typeText('hello');
+    await pull(-50 * sx, 0);
+    expect(Math.abs(width() - w0 - 100) < 3, `${anchor}: with text it is ${width()}`);
+    await finishText();
+    const a = st().annotations[0];
+    expect(a?.props.text === 'hello' && a.style.fontSize === st().toolStyles.text.fontSize, `${anchor}: kept ${JSON.stringify(a?.props)} at ${a?.style.fontSize}`);
+  }
+});
+
 // ---------- phone layout (open /?mobile): no keyboard shortcuts, tools are picked from the bottom tabs ----------
 const mobileTests = [];
 const M = (id, name, fn) => mobileTests.push({ id, name, fn });

@@ -7,6 +7,9 @@
   "priceLabel": "free",
   "copyrightYear": "2026",
   "changelog": [
+    {"version": "0.3.1", "date": "December 2026", "credit": "Hardus Bouwer", "items": [
+      "Text: the empty field you get from a click can be resized before typing, and text typed in it no longer disappears"
+    ]},
     {"version": "0.3.0", "date": "December 2026", "credit": "Hardus Bouwer", "items": [
       "Text: click to type, or drag to make a text box of that size; point at text to see its handles, then resize or move it",
       "Style text letter by letter: bold, italic, underline, strikethrough, colour, font and size apply to the highlighted letters",

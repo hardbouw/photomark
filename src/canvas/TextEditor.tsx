@@ -323,7 +323,10 @@ export function TextEditor({ a: initial, doc, view, zoom, at, onDone }: Props) {
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     const start = live.current.a;
-    const size = layoutText(start, unit);
+    // Without letters there is nothing to scale: the field as shown (its placeholder) becomes a text box.
+    const empty = !start.props.text;
+    const root = rootRef.current!;
+    const size = empty ? { w: root.offsetWidth / zoom, h: root.offsetHeight / zoom } : layoutText(start, unit);
     const frame = annotationTransform(start);
     const toLocal = view.copy().multiply(frame).invert();
     const p0 = toLocal.point({ x: e.clientX, y: e.clientY });
@@ -338,7 +341,7 @@ export function TextEditor({ a: initial, doc, view, zoom, at, onDone }: Props) {
         const left = anchor.includes('left'), top = anchor.includes('top');
         const w = size.w + (left ? -dx : anchor.includes('right') ? dx : 0);
         const h = size.h + (top ? -dy : anchor.includes('bottom') ? dy : 0);
-        if (CORNERS.includes(anchor) && (!isTextBox(start) || ev.shiftKey)) {
+        if (CORNERS.includes(anchor) && !empty && (!isTextBox(start) || ev.shiftKey)) {
           const scaled = scaleText(start, (w / size.w + h / size.h) / 2);
           const k = scaled.style.fontSize / start.style.fontSize;
           next = { ...scaled, ...frame.point({ x: left ? size.w * (1 - k) : 0, y: top ? size.h * (1 - k) : 0 }) };
@@ -439,6 +442,7 @@ export function TextEditor({ a: initial, doc, view, zoom, at, onDone }: Props) {
       {anchors.map((n) => (
         <div key={n} className={`tf-node ${n}`} data-anchor={n} onMouseDown={keep} onPointerDown={drag(n)}
           title={!CORNERS.includes(n) ? 'Drag to resize the text box'
+            : !cur.props.text ? 'Drag to resize the text box'
             : isTextBox(cur) ? 'Drag to resize the text box · Shift also resizes the letters' : 'Drag to resize the text'} />
       ))}
     </div>

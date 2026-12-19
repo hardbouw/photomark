@@ -286,6 +286,7 @@ export const isTextBox = (a: Annotation) => a.type === 'text' && a.props.w !== u
 
 /** Scales letters and box together. */
 export function scaleText(a: Annotation, k: number): Annotation {
+  if (!Number.isFinite(k)) return a;
   k = Math.max(k, 4 / a.style.fontSize);
   const p = { ...a.props };
   if (p.w !== undefined) p.w *= k;
