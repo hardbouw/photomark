@@ -148,13 +148,17 @@ fn item(
 fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
     let app_menu = SubmenuBuilder::new(app, "PhotoMark")
         .item(&item(app, "about", "About PhotoMark", None)?)
-        .separator()
+        .separator();
+    // Services and Hide only exist on the Mac.
+    #[cfg(target_os = "macos")]
+    let app_menu = app_menu
         .services()
         .separator()
         .hide()
         .hide_others()
         .show_all()
-        .separator()
+        .separator();
+    let app_menu = app_menu
         .item(&item(app, "quit", "Quit PhotoMark", Some("CmdOrCtrl+Q"))?)
         .build()?;
 
