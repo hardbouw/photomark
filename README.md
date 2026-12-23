@@ -10,13 +10,11 @@ The [latest release](https://github.com/hardbouw/photomark/releases/latest) is 0
 
 | Platform | Download |
 |---|---|
-| macOS (Apple silicon) | [PhotoMark-0.3.1-mac-arm64.dmg](https://github.com/hardbouw/photomark/releases/download/v0.3.1/PhotoMark-0.3.1-mac-arm64.dmg) (12 MB) |
-| Fedora (x86_64) | [PhotoMark-0.3.0-1.x86_64.rpm](https://github.com/hardbouw/photomark/releases/download/v0.3.0/PhotoMark-0.3.0-1.x86_64.rpm) (13 MB) |
-| Android | [PhotoMark-0.2.1.apk](https://github.com/hardbouw/photomark/releases/download/v0.2.1/PhotoMark-0.2.1.apk) (25 MB) |
+| macOS (Apple silicon) | [PhotoMark-0.3.2-mac-arm64.dmg](https://github.com/hardbouw/photomark/releases/download/v0.3.2/PhotoMark-0.3.2-mac-arm64.dmg) (12 MB) |
+| Fedora (x86_64) | [PhotoMark-0.3.2-1.x86_64.rpm](https://github.com/hardbouw/photomark/releases/download/v0.3.2/PhotoMark-0.3.2-1.x86_64.rpm) (13 MB) |
+| Android | [PhotoMark-0.3.2.apk](https://github.com/hardbouw/photomark/releases/download/v0.3.2/PhotoMark-0.3.2.apk) (25 MB) |
 
 The Mac app is not notarised, so macOS blocks it the first time. Open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway** (on macOS 14 and older, right-click the app and choose **Open**).
-
-> This repository is private: the download links need access to the repo.
 
 ## Features
 - **Open and paste:** paste (⌘V), drop or open an image, create a blank image (⌘N), or start a new image from the clipboard.
@@ -139,7 +137,7 @@ PhotoMark is a free app by Hardus Bouwer.
 - **Support my work:** a small gift keeps these apps free. Pay any amount with PayShap (ShapID `0723755590@fnb`), or e-mail for bank details.
 - **Get in touch:** [apps@hbit.co.za](mailto:apps@hbit.co.za) · [hbit.co.za](https://hbit.co.za). Questions, ideas or a bug? No sign-up, it goes straight to me.
 - **Built with Claude:** designed and directed by Hardus Bouwer; the code was written with Claude Code by Anthropic.
-- **More apps:** Free: Disk Scout, DroidDeck, PhotoMark, ReaderDeck, CodeDeck, ScanDeck, SpeedDeck, Image Preparer, WatchDesk. For businesses: ServiceDeck, Toolify, MailDeck.
+- **More apps:** Free: [Disk Scout](https://github.com/hardbouw/diskscout), [DroidDeck](https://github.com/hardbouw/droiddeck), [Photo Measure](https://github.com/hardbouw/photo-measure), [ImagePrinter](https://github.com/hardbouw/ImagePrinter), [PhotoMark](https://github.com/hardbouw/photomark), [ReaderDeck](https://github.com/hardbouw/readerdeck), [Sonoff Dashboard](https://github.com/hardbouw/sonoff-dashboard), [ScanDeck](https://github.com/hardbouw/scandeck), [CodeDeck](https://github.com/hardbouw/codedeck), [SpeedDeck](https://github.com/hardbouw/speeddeck), [Keyboard Cleaner](https://github.com/hardbouw/keyboard-cleaner), WatchDesk, YoutubeDeck. For businesses: ServiceDeck, Toolify, MailDeck.
 - **Need a custom app?** [E-mail me](mailto:apps@hbit.co.za?subject=I%20need%20a%20custom%20app).
 - **Changelog:** in the app's About page (`about-page.json`). Before a release, update it and run AboutKit's `aboutkit.py sync`; don't edit `public/aboutkit/`.
 
