@@ -6,7 +6,7 @@ Edit and annotate photos and screenshots on macOS, Fedora and Android, without e
 PhotoMark is a photo editing and annotation app built with Tauri 2, React and Konva. You paste, drop or open an image, then crop, rotate, resize, draw, annotate, blur or redact parts of it, remove the background and export the result. All edits are stored as data and applied to the full-resolution original on export, so the original is never modified. The desktop window is laid out like Windows 11 Paint, and Android gets the same editor with a phone layout.
 
 ## Download
-The [latest release](https://github.com/hardbouw/photomark/releases/latest) is 0.3.1, for macOS. Fedora is at 0.3.0 and Android at 0.2.1:
+The [latest release](https://github.com/hardbouw/photomark/releases/latest) is 0.3.2, for macOS, Fedora and Android:
 
 | Platform | Download |
 |---|---|
