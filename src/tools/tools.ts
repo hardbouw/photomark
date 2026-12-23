@@ -1,5 +1,6 @@
 import type { AnnotationType, BrushKind, ShapeKind, Style } from '../doc/model';
 import type { FormKind } from './form';
+import { K } from '../ui/keys';
 
 /** Tools that create bitmaps or act on pixels rather than drawing one annotation of their own type. */
 export type PixelToolId = 'rect-select' | 'free-select' | 'bucket' | 'picker' | 'wand' | 'mask-eraser';
@@ -20,8 +21,8 @@ export function styleKeyFor(t: ToolId): StyleKey | null {
 export type ToolDef = { id: ToolId; key: string; label: string; icon: string; hint: string };
 
 export const TOOLS: ToolDef[] = [
-  { id: 'rect-select', key: 's', label: 'Rectangular selection', icon: '⬚', hint: 'Drag to select pixels · drag inside to move · ⌥-drag copies · ⌫ deletes · ⌘C/⌘X/⌘V · Esc deselects' },
-  { id: 'free-select', key: 'f', label: 'Free-form selection', icon: '◌', hint: 'Draw around pixels to select · drag inside to move · ⌥-drag copies · ⌫ deletes · Esc deselects' },
+  { id: 'rect-select', key: 's', label: 'Rectangular selection', icon: '⬚', hint: K('Drag to select pixels · drag inside to move · ⌥-drag copies · ⌫ deletes · ⌘C/⌘X/⌘V · Esc deselects') },
+  { id: 'free-select', key: 'f', label: 'Free-form selection', icon: '◌', hint: K('Draw around pixels to select · drag inside to move · ⌥-drag copies · ⌫ deletes · Esc deselects') },
   { id: 'select', key: 'v', label: 'Move objects', icon: '⬚', hint: 'Click an object to select · Shift adds · drag empty space to marquee · arrows nudge' },
   { id: 'crop', key: 'c', label: 'Crop', icon: '⌗', hint: 'Drag the handles · Enter applies · Esc cancels' },
   { id: 'arrow', key: 'a', label: 'Arrow', icon: '↗', hint: 'Drag to draw · Shift snaps to 45°' },
@@ -40,9 +41,9 @@ export const TOOLS: ToolDef[] = [
   { id: 'eraser', key: 'q', label: 'Eraser', icon: '⌫', hint: 'Paint with the background colour (Colour 2)' },
   { id: 'picker', key: 'i', label: 'Colour picker', icon: '⊙', hint: 'Click to pick the drawing colour · right-click picks the background colour (Colour 2)' },
   { id: 'pencil', key: 'y', label: 'Pencil', icon: '✏', hint: 'Draw thin, hard-edged freehand lines' },
-  { id: 'magnifier', key: 'z', label: 'Magnifier', icon: '🔍', hint: 'Click to zoom in · right-click or ⌥-click to zoom out' },
-  { id: 'wand', key: 'w', label: 'Magic wand', icon: '✦', hint: 'Click to select similar connected colour · ⌥-click removes from the selection · ⌫ makes it transparent · Esc clears' },
-  { id: 'mask-eraser', key: 'm', label: 'Transparency eraser', icon: '◍', hint: 'Drag to erase to transparency · ⌥-drag (or Restore) brings pixels back · [ ] change size' },
+  { id: 'magnifier', key: 'z', label: 'Magnifier', icon: '🔍', hint: K('Click to zoom in · right-click or ⌥-click to zoom out') },
+  { id: 'wand', key: 'w', label: 'Magic wand', icon: '✦', hint: K('Click to select similar connected colour · ⌥-click removes from the selection · ⌫ makes it transparent · Esc clears') },
+  { id: 'mask-eraser', key: 'm', label: 'Transparency eraser', icon: '◍', hint: K('Drag to erase to transparency · ⌥-drag (or Restore) brings pixels back · [ ] change size') },
   { id: 'shape', key: 'u', label: 'Shape', icon: '△', hint: 'Drag to draw the shape · Shift keeps proportions' },
   { id: 'form', key: 'o', label: 'Fill in form', icon: '☑', hint: 'Tap a box or line to place a tick, cross, dot, date, text or your signature' },
 ];

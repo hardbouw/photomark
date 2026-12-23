@@ -13,10 +13,9 @@ import { ColorsGroup } from './Colors';
 import { clearTransparency, removeBackground, setMatte } from '../canvas/transparencyActions';
 import { aiCutout } from '../canvas/aiCutout';
 import { FORM_KINDS } from '../tools/form';
+import { K, isMac } from './keys';
 
 const st = () => useStore.getState();
-const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
-const K = (s: string) => (isMac ? s : s.replace(/⌘/g, 'Ctrl+').replace(/⇧/g, 'Shift+').replace(/⌥/g, 'Alt+'));
 
 function tip(id: ToolId) {
   const t = toolDef(id);

@@ -1,12 +1,13 @@
 import { run } from '../commands';
+import { K, screenshotHint } from './keys';
 
 export function EmptyState({ dragging }: { dragging: boolean }) {
   return (
     <div className={`empty ${dragging ? 'dragging' : ''}`}>
       <div className="empty-inner">
         <div className="empty-icon">🖼</div>
-        <h1>Paste (⌘V), drop, or open an image</h1>
-        <p className="muted">Take a screenshot to the clipboard with ⌃⇧⌘4, then paste it here — or start from a blank canvas.</p>
+        <h1>{K('Paste (⌘V), drop, or open an image')}</h1>
+        <p className="muted">{screenshotHint} — or start from a blank canvas.</p>
         <div className="row center">
           <button onClick={() => run('new-image')}>New blank…</button>
           <button onClick={() => run('open')}>Open…</button>

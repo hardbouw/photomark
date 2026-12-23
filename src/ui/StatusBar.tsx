@@ -3,6 +3,7 @@ import { outputSize } from '../doc/model';
 import { displayTransforms, useStore } from '../doc/store';
 import { toolDef } from '../tools/tools';
 import { Icon } from './icons';
+import { K } from './keys';
 
 const ZMIN = 0.02, ZMAX = 32;
 const toSlider = (z: number) => (Math.log(z / ZMIN) / Math.log(ZMAX / ZMIN)) * 100;
@@ -45,11 +46,11 @@ export function StatusBar() {
       <span className="muted hint">{toolDef(tool).hint}</span>
       <span className="spacer" />
       {toast ? <span className="toast">{toast}</span> : dirty ? <span className="muted">Unexported changes</span> : null}
-      <button className="link zoom-pct" onClick={() => s.fit()} title="Fit to window (⌘0)">{Math.round(zoom * 100)}%</button>
-      <button className="rb tiny" onClick={() => step(-1)} title="Zoom out (⌘−)">{Icon.minus}</button>
+      <button className="link zoom-pct" onClick={() => s.fit()} title={K('Fit to window (⌘0)')}>{Math.round(zoom * 100)}%</button>
+      <button className="rb tiny" onClick={() => step(-1)} title={K('Zoom out (⌘−)')}>{Icon.minus}</button>
       <input className="zoom-slider" type="range" min={0} max={100} step={0.1} value={toSlider(zoom)}
         onChange={(e) => s.zoomAt(fromSlider(Number(e.target.value)))} title="Zoom" />
-      <button className="rb tiny" onClick={() => step(1)} title="Zoom in (⌘+)">{Icon.plus}</button>
+      <button className="rb tiny" onClick={() => step(1)} title={K('Zoom in (⌘+)')}>{Icon.plus}</button>
     </footer>
   );
 }

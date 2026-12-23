@@ -13,6 +13,7 @@ import { aiCutout } from '../canvas/aiCutout';
 import { type CaseMode, boldCase } from '../canvas/richText';
 import { textSession } from '../canvas/textSession';
 import { FORM_KINDS } from '../tools/form';
+import { K } from './keys';
 
 const st = () => useStore.getState();
 
@@ -171,10 +172,10 @@ function SelectionOptions() {
       <span className="ob-text">Transparent selection</span>
       {!transparent && <SelectionBackground />}
       <Sep />
-      <Btn title="Select all (⌘A)" onClick={() => run('select-all')}>Select all</Btn>
-      <Btn title="Invert selection (⇧⌘I)" onClick={() => run('invert-selection')}>Invert</Btn>
+      <Btn title={K('Select all (⌘A)')} onClick={() => run('select-all')}>Select all</Btn>
+      <Btn title={K('Invert selection (⇧⌘I)')} onClick={() => run('invert-selection')}>Invert</Btn>
       <Btn title="Fill with Colour 2 (⌫)" disabled={!hasSel} onClick={() => run('delete')}>Delete</Btn>
-      <Btn title="Crop to selection (⇧⌘X)" disabled={!hasSel} onClick={() => run('crop-selection')}>Crop</Btn>
+      <Btn title={K('Crop to selection (⇧⌘X)')} disabled={!hasSel} onClick={() => run('crop-selection')}>Crop</Btn>
       <Sep />
       <Toggle title="Rotate selection left" onClick={() => hasSel && run('rotate-left')}>{Icon.rotateLeft}</Toggle>
       <Toggle title="Rotate selection right" onClick={() => hasSel && run('rotate-right')}>{Icon.rotateRight}</Toggle>
@@ -209,7 +210,7 @@ function RemovalOptions() {
   if (mask.ai) {
     return (
       <>
-        <span className="ob-text">AI cut-out · touch up with the Transparency eraser (⌥ restores)</span>
+        <span className="ob-text">{K('AI cut-out · touch up with the Transparency eraser (⌥ restores)')}</span>
         <Btn title="Run the AI cut-out again" onClick={() => aiCutout()}>Redo</Btn>
         <Btn title="Switch to removing a plain background colour" onClick={() => removeBackground({ redetect: true })}>Colour removal</Btn>
         <Sep />
@@ -291,7 +292,7 @@ function MaskEraserOptions() {
   return (
     <>
       <Toggle on={!restore} title="Erase to transparency" onClick={() => set({ eraserRestore: false })}><span className="ob-label">Erase</span></Toggle>
-      <Toggle on={restore} title="Bring erased pixels back (or hold ⌥ while erasing)" onClick={() => set({ eraserRestore: true })}><span className="ob-label">Restore</span></Toggle>
+      <Toggle on={restore} title={K('Bring erased pixels back (or hold ⌥ while erasing)')} onClick={() => set({ eraserRestore: true })}><span className="ob-label">Restore</span></Toggle>
       <Sep />
       <Range label="Size" value={size} min={4} max={200} unit=" px" onChange={(v) => set({ eraserSize: v })} />
       <Range label="Hardness" value={Math.round(hardness * 100)} min={0} max={100} unit="%" onChange={(v) => set({ eraserHardness: v / 100 })} />
@@ -389,9 +390,9 @@ export function OptionsBar() {
         {selected.length > 0 && tool === 'select' && (
           <>
             <Sep />
-            <Btn title="Duplicate (⌘D)" onClick={() => run('duplicate')}>Duplicate</Btn>
-            <Btn title="Bring forward (⌘])" onClick={() => run('bring-forward')}>Forward</Btn>
-            <Btn title="Send backward (⌘[)" onClick={() => run('send-backward')}>Backward</Btn>
+            <Btn title={K('Duplicate (⌘D)')} onClick={() => run('duplicate')}>Duplicate</Btn>
+            <Btn title={K('Bring forward (⌘])')} onClick={() => run('bring-forward')}>Forward</Btn>
+            <Btn title={K('Send backward (⌘[)')} onClick={() => run('send-backward')}>Backward</Btn>
             <Btn title="Delete (⌫)" onClick={() => run('delete')}>Delete</Btn>
           </>
         )}
