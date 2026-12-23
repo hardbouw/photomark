@@ -150,5 +150,8 @@ PhotoMark is a free app by Hardus Bouwer.
 - **Need a custom app?** [E-mail me](mailto:apps@hbit.co.za?subject=I%20need%20a%20custom%20app).
 - **Changelog:** in the app's About page (`about-page.json`). Before a release, update it and run AboutKit's `aboutkit.py sync`; don't edit `public/aboutkit/`.
 
+## Licence
+[MIT](LICENSE). Third-party software it uses or includes keeps its own licences, listed on the app's About page, with texts in [licenses/](licenses/).
+
 ## Author
 Hardus Bouwer ([hardbouw](https://github.com/hardbouw)).
