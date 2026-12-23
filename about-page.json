@@ -7,6 +7,14 @@
   "priceLabel": "free",
   "copyrightYear": "2026",
   "changelog": [
+    {
+      "version": "0.3.2",
+      "date": "December 2026",
+      "credit": "Hardus Bouwer",
+      "items": [
+        "Links in the About page to my other free apps and their source code on GitHub"
+      ]
+    },
     {"version": "0.3.1", "date": "December 2026", "credit": "Hardus Bouwer", "items": [
       "Text: the empty field you get from a click can be resized before typing, and text typed in it no longer disappears"
     ]},
