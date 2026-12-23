@@ -1,23 +1,26 @@
 # PhotoMark
 
-Edit and annotate photos and screenshots on macOS, Fedora and Android, without ever changing the original.
+Edit and annotate photos and screenshots on macOS, Windows, Fedora and Android, without ever changing the original.
 
 ## Description
 PhotoMark is a photo editing and annotation app built with Tauri 2, React and Konva. You paste, drop or open an image, then crop, rotate, resize, draw, annotate, blur or redact parts of it, remove the background and export the result. All edits are stored as data and applied to the full-resolution original on export, so the original is never modified. The desktop window is laid out like Windows 11 Paint, and Android gets the same editor with a phone layout.
 
 ## Download
-The [latest release](https://github.com/hardbouw/photomark/releases/latest) is 0.3.2, for macOS, Fedora and Android:
+The [latest release](https://github.com/hardbouw/photomark/releases/latest) is 0.3.2, for macOS, Windows, Fedora and Android:
 
 | Platform | Download |
 |---|---|
 | macOS (Apple silicon) | [PhotoMark-0.3.2-mac-arm64.dmg](https://github.com/hardbouw/photomark/releases/download/v0.3.2/PhotoMark-0.3.2-mac-arm64.dmg) (12 MB) |
+| Windows 10 or 11 (x64) | [PhotoMark-0.3.2-windows-x64-setup.exe](https://github.com/hardbouw/photomark/releases/download/v0.3.2/PhotoMark-0.3.2-windows-x64-setup.exe) (11 MB) |
 | Fedora (x86_64) | [PhotoMark-0.3.2-1.x86_64.rpm](https://github.com/hardbouw/photomark/releases/download/v0.3.2/PhotoMark-0.3.2-1.x86_64.rpm) (13 MB) |
 | Android | [PhotoMark-0.3.2.apk](https://github.com/hardbouw/photomark/releases/download/v0.3.2/PhotoMark-0.3.2.apk) (25 MB) |
 
 The Mac app is not notarised, so macOS blocks it the first time. Open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway** (on macOS 14 and older, right-click the app and choose **Open**).
 
+The Windows installer needs no administrator rights. It is not signed, so SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
+
 ## Features
-- **Open and paste:** paste (⌘V), drop or open an image, create a blank image (⌘N), or start a new image from the clipboard.
+- **Open and paste:** paste (⌘V, or Ctrl+V on Windows and Linux), drop or open an image, create a blank image (⌘N), or start a new image from the clipboard.
 - **Image:** crop, rotate, flip, resize, and canvas size (add or trim space per side, or to a new total size with an anchor; fill with white, Colour 2, transparency or a smart fill that stretches and blurs the edges outward).
 - **Draw and annotate:** pen, pencil, highlighter, line, arrow, rectangle, ellipse, a shapes gallery, text, numbered steps and callouts.
 - **Text:** click to type, or drag a text box of that size. Point at text to see its nodes and resize it. Highlight letters to style just those; **Aa Bb** turns them into Proper or Sentence case with the first letters bold.
@@ -26,7 +29,7 @@ The Mac app is not notarised, so macOS blocks it the first time. Open it once, t
 - **Transparency:** remove background (tolerance and feather), transparency eraser with restore, and an AI cut-out that runs the small U²-Net model on the device through onnxruntime-web (no account, no internet, the photo never leaves the machine).
 - **Adjust:** exposure, brightness, contrast, highlights, shadows, saturation, vibrance, warmth, tint and sharpness, applied non-destructively.
 - **Fill in form:** place a tick, cross, dot, today's date or text, or stamp a signature you draw once and keep on the device.
-- **Image Preparer (Mac and Linux):** the button next to View opens it in its own window: remove a background, position the subject and export a PNG of an exact size. AI Assist there is optional and online.
+- **Image Preparer (Mac, Windows and Linux):** the button next to View opens it in its own window: remove a background, position the subject and export a PNG of an exact size. AI Assist there is optional and online.
 - **Export:** save at full size, 75 %, 50 %, 25 % or a custom width, or copy the result to the clipboard (⇧⌘C). The editor also has rulers, gridlines, a colour picker, undo/redo and a zoom slider.
 - **Android:** tool tabs at the bottom, an options sheet, pinch to zoom and pan, hideable top and bottom bars, and Save to gallery (`Pictures/PhotoMark`) and Share instead of file dialogs and the clipboard.
 
@@ -57,7 +60,7 @@ photomark/
 │   └── gen/android/     # Generated Android Gradle project
 ├── public/models/       # u2netp.onnx model for AI cut-out
 ├── scripts/             # make-dmg.sh, build-fedora.sh
-├── releases/            # Built Fedora RPMs and Android APKs
+├── releases/            # Built apps for each platform
 ├── tests/acceptance/    # Headless and Android acceptance tests
 └── CLAUDE.md            # Project workflow notes
 ```
@@ -103,6 +106,12 @@ Build the Fedora x86_64 `.rpm` in a Fedora container (needs Docker; output goes 
 
 ```bash
 npm run build:fedora
+```
+
+Build the Windows installer on a Windows PC with Rust, Node.js and the Visual Studio C++ build tools:
+
+```powershell
+npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
 Build the Android APKs. This needs Android Studio's SDK and NDK and the Rust Android targets (`rustup target add aarch64-linux-android armv7-linux-androideabi`):
