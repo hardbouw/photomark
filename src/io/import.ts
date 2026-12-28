@@ -5,6 +5,7 @@ import type { Doc } from '../doc/model';
 import { useStore } from '../doc/store';
 import { isTauri, nativeReadClipboardImage } from './native';
 import { pasteIntoImage } from '../canvas/pixels';
+import { PROJECT_EXT, isProjectFile, loadProjectPath, openProject } from './project';
 
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'gif', 'bmp', 'tif', 'tiff'];
 const PREVIEW_MAX = 2560;
@@ -36,7 +37,7 @@ async function decodeWithImg(blob: Blob): Promise<ImageBitmap> {
   }
 }
 
-async function decodeBlob(blob: Blob): Promise<ImageBitmap> {
+export async function decodeBlob(blob: Blob): Promise<ImageBitmap> {
   let bmp: ImageBitmap;
   try {
     bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
@@ -77,7 +78,7 @@ async function applyOrientation(bmp: ImageBitmap, o: number): Promise<ImageBitma
   return c.transferToImageBitmap();
 }
 
-async function makeDoc(original: ImageBitmap, name: string, path: string | null): Promise<Doc> {
+export async function makeDoc(original: ImageBitmap, name: string, path: string | null, source: Blob | null): Promise<Doc> {
   const w = original.width, h = original.height;
   const longest = Math.max(w, h);
   let preview = original;
@@ -92,7 +93,7 @@ async function makeDoc(original: ImageBitmap, name: string, path: string | null)
   }
   return {
     original, preview, previewScale, naturalWidth: w, naturalHeight: h,
-    unit: Math.max(1, longest / 1600), name, path,
+    unit: Math.max(1, longest / 1600), name, path, source,
   };
 }
 
@@ -101,7 +102,7 @@ export async function confirmReplace(): Promise<boolean> {
   const s = useStore.getState();
   if (!s.doc) return true;
   const msg = s.dirty
-    ? 'Replace the current image? Your unexported changes will be lost.'
+    ? 'Replace the current image? Your unsaved changes will be lost.'
     : 'Replace the current image?';
   if (isTauri()) return ask(msg, { title: 'PhotoMark', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Cancel' });
   return window.confirm(msg);
@@ -111,23 +112,30 @@ export async function loadBlob(blob: Blob, name: string, path: string | null, sk
   if (!skipConfirm && !(await confirmReplace())) return;
   try {
     const bmp = await decodeBlob(blob);
-    useStore.getState().setDoc(await makeDoc(bmp, name, path));
+    useStore.getState().setDoc(await makeDoc(bmp, name, path, blob));
   } catch (e) {
     useStore.getState().showToast(`Could not open the image: ${String(e)}`);
   }
 }
 
-function baseName(path: string) {
+export function baseName(path: string) {
   const file = path.split(/[\\/]/).pop() ?? 'image';
   return file.replace(/\.[^.]+$/, '');
 }
 
+/** A file dropped on or picked in a browser. */
+export async function loadFile(f: File) {
+  if (!isProjectFile(f.name)) return loadBlob(f, baseName(f.name), null);
+  if (await confirmReplace()) await openProject(new Uint8Array(await f.arrayBuffer()), f.name, null);
+}
+
 export async function loadPath(path: string, skipConfirm = false) {
+  if (isProjectFile(path)) return loadProjectPath(path);
   // Android's picker returns content:// URIs, which carry no extension; the decoder sniffs the bytes.
   const isUri = path.startsWith('content://');
   const ext = isUri ? '' : path.split('.').pop()?.toLowerCase() ?? '';
   if (!isUri && !IMAGE_EXTENSIONS.includes(ext)) {
-    useStore.getState().showToast('That file is not a supported image.');
+    useStore.getState().showToast('That file is not a supported image or PhotoMark project.');
     return;
   }
   if (!skipConfirm && !(await confirmReplace())) return;
@@ -143,10 +151,10 @@ export async function openDialog() {
   if (!isTauri()) {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = `image/*,.${PROJECT_EXT}`;
     input.onchange = () => {
       const f = input.files?.[0];
-      if (f) loadBlob(f, f.name.replace(/\.[^.]+$/, ''), null);
+      if (f) loadFile(f);
     };
     input.click();
     return;
@@ -154,7 +162,7 @@ export async function openDialog() {
   const path = await open({
     multiple: false,
     directory: false,
-    filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }],
+    filters: [{ name: 'Images and PhotoMark projects', extensions: [...IMAGE_EXTENSIONS, PROJECT_EXT] }],
   });
   if (typeof path === 'string') await loadPath(path);
 }
@@ -194,6 +202,6 @@ export async function pasteFromClipboard(): Promise<boolean> {
   const c = new OffscreenCanvas(data.width, data.height);
   c.getContext('2d')!.putImageData(data, 0, 0);
   const bmp = c.transferToImageBitmap();
-  useStore.getState().setDoc(await makeDoc(bmp, pastedName(), null));
+  useStore.getState().setDoc(await makeDoc(bmp, pastedName(), null, null));
   return true;
 }

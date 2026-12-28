@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": ["photomark"],
+        "name": "PhotoMark Project",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "com.hardus.photomark.project",
+          "conformsTo": ["public.data", "public.content"]
+        }
+      }
+    ]
+  }
+}

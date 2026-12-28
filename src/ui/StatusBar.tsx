@@ -18,6 +18,7 @@ export function StatusBar() {
   const resize = useStore((s) => s.transforms.resize);
   const t = useStore(useShallow(displayTransforms));
   const dirty = useStore((s) => s.dirty);
+  const isProject = useStore((s) => s.isProject);
   const toast = useStore((s) => s.toast);
   const pointer = useStore((s) => s.pointer);
   const selSize = useStore((s) => {
@@ -45,7 +46,7 @@ export function StatusBar() {
       <span className="st-cell" title="Canvas size">{Icon.canvasSize}{o.w} × {o.h}px{resize ? ` → ${resize.w} × ${resize.h}px` : ''}</span>
       <span className="muted hint">{toolDef(tool).hint}</span>
       <span className="spacer" />
-      {toast ? <span className="toast">{toast}</span> : dirty ? <span className="muted">Unexported changes</span> : null}
+      {toast ? <span className="toast">{toast}</span> : dirty ? <span className="muted">{isProject ? 'Unsaved changes' : 'Unexported changes'}</span> : null}
       <button className="link zoom-pct" onClick={() => s.fit()} title={K('Fit to window (⌘0)')}>{Math.round(zoom * 100)}%</button>
       <button className="rb tiny" onClick={() => step(-1)} title={K('Zoom out (⌘−)')}>{Icon.minus}</button>
       <input className="zoom-slider" type="range" min={0} max={100} step={0.1} value={toSlider(zoom)}

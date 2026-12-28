@@ -578,6 +578,126 @@ T('AT-30', 'Text tool: the empty field after a click can be resized, and text ty
   }
 });
 
+// ---------- project files ----------
+/** Runs `action` and returns the file it downloads. */
+async function downloaded(action) {
+  let got = null;
+  const orig = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { got = { href: this.href, name: this.download }; };
+  try {
+    action();
+    for (let i = 0; i < 200 && !got; i++) await sleep(50);
+  } finally { HTMLAnchorElement.prototype.click = orig; }
+  expect(got, `a file was saved (toast: ${st().toast})`);
+  const file = new File([await (await fetch(got.href)).blob()], got.name);
+  await sleep(50);
+  return file;
+}
+const saveProject = () => downloaded(() => key('s', { metaKey: true, altKey: true, code: 'KeyS' }));
+const differing = (a, b) => {
+  if (a.width !== b.width || a.height !== b.height) return Infinity;
+  const p = a.getContext('2d').getImageData(0, 0, a.width, a.height).data, q = b.getContext('2d').getImageData(0, 0, b.width, b.height).data;
+  let n = 0;
+  for (let i = 0; i < p.length; i += 4) if (p[i] !== q[i] || p[i + 1] !== q[i + 1] || p[i + 2] !== q[i + 2] || p[i + 3] !== q[i + 3]) n++;
+  return n;
+};
+
+T('AT-31', 'Project: every kind of object is saved and reopened, and the picture is identical', async () => {
+  await fresh();
+  let y = 100;
+  for (const k of ['a', 'l', 'r', 'e', 'p', 'h', 'b', 'x', 'd', 'q', 'u', 'y', 'k']) {
+    key(k);
+    await drag([1500, y], [1900, y + 100]);
+    if (editor()) { typeText('callout'); await finishText(); }
+    y += 130;
+  }
+  key('n'); await click([300, 1200]); await click([500, 1200]);
+  key('t'); await click([300, 1500]); typeText('Hello project'); await highlight(0, 5); titled('Bold').click(); await finishText();
+  key('g'); await click([2500, 1000]); await sleep(150);
+  key('s'); await drag([200, 300], [700, 430]); key('ArrowDown', { shiftKey: true }); await sleep(100); key('Escape'); await frame();
+  const { run } = await import('/src/commands.ts');
+  await run('remove-background');
+  await run('rotate-right');
+  st().commit((s) => ({ ...s, matte: '#ddeeff', adjust: { ...(s.adjust ?? {}), exposure: 0, brightness: 20, contrast: 10, highlights: 0, shadows: 0, saturation: 0, vibrance: 0, warmth: 0, tint: 0, sharpness: 0 }, transforms: { ...s.transforms, crop: { x: 100, y: 50, w: 2700, h: 1900 } } }));
+  await sleep(150);
+  const kinds = st().annotations.map((a) => a.type);
+  for (const t of ['arrow', 'line', 'rect', 'ellipse', 'text', 'pen', 'highlighter', 'step', 'callout', 'blur', 'pixelate', 'redact', 'patch', 'area', 'eraser', 'shape']) expect(kinds.includes(t), `${t} drawn (${kinds})`);
+  const plain = () => JSON.stringify(st().annotations);
+  const objects = plain(), before = await output(), maskBefore = st().mask.data;
+  const file = await saveProject();
+  expect(file.name === 'test.photomark', file.name);
+  expect(!st().dirty, 'saving the project leaves nothing unsaved');
+
+  await blankWithSquare();
+  window.confirm = () => true;
+  await pm().loadFile(file); await sleep(300);
+  expect(st().isProject && !st().dirty && !st().canUndo, 'opens clean');
+  expect(plain() === objects, 'objects are the same');
+  expect(maskBefore.every((v, i) => v === st().mask.data[i]), 'transparency is the same');
+  const n = differing(before, await output());
+  expect(n === 0, `${n} pixels differ after reopening`);
+  key('n'); await click([1000, 1500]);
+  expect(st().annotations.at(-1).props.seq === 3, 'numbering carries on at 3');
+  return `${kinds.length} objects, ${(file.size / 1024).toFixed(0)} KB`;
+});
+
+T('AT-32', 'Project: a reopened object can be clicked, dragged, restyled, retyped and saved again', async () => {
+  await fresh();
+  key('r'); await drag([500, 900], [1100, 1300]);
+  key('t'); await click([500, 1600]); typeText('Before'); await finishText();
+  window.confirm = () => true;
+  await pm().loadFile(await saveProject()); await sleep(300);
+  expect(st().tool === 'select' && !st().selection.length, `starts with Move objects (${st().tool})`);
+  const [r0, t0] = st().annotations;
+  await click([500, 1100]);
+  expect(st().selection[0] === r0.id, `click selects the rectangle: ${st().selection}`);
+  await drag([500, 1000], [700, 1100]); // on the outline, clear of the resize handles
+  let r = st().annotations[0];
+  expect(Math.abs(r.x - r0.x - 200) < 8 && Math.abs(r.y - r0.y - 100) < 8, `moved by ${r.x - r0.x}, ${r.y - r0.y}`);
+  expect(st().dirty && document.title.includes('edited'), 'marked as edited');
+  st().setStyle({ stroke: '#22b14c' });
+  st().setSelection([]);
+  key('t'); await click([t0.x + 60, t0.y + 20]); await sleep(150);
+  expect(editor()?.textContent === 'Before', `the text opens for editing: ${editor()?.textContent}`);
+  await highlight(0, 6); typeText('After'); await finishText();
+  const again = await downloaded(() => cmd('s'));
+  expect(/\.photomark$/.test(again.name), `⌘S saves the project: ${again.name}`);
+  await pm().loadFile(again); await sleep(300);
+  r = st().annotations[0];
+  expect(r.style.stroke === '#22b14c' && Math.abs(r.x - r0.x - 200) < 8 && st().annotations[1].props.text === 'After', JSON.stringify(st().annotations));
+});
+
+T('AT-33', 'Project: exporting an image does not count as saving it; undo back to the saved state does', async () => {
+  await fresh();
+  key('r'); await drag([500, 900], [1100, 1300]);
+  await saveProject();
+  key('e'); await drag([1300, 900], [1700, 1300]);
+  st().markSaved('/x.png');
+  expect(st().dirty, 'still unsaved after an export');
+  cmd('z'); await frame();
+  expect(!st().dirty, 'back at the saved state');
+});
+
+T('AT-34', 'Project: the original photo file is kept byte for byte; damaged files are refused', async () => {
+  const c = document.createElement('canvas');
+  c.width = 640; c.height = 480;
+  c.getContext('2d').fillRect(100, 100, 200, 200);
+  const jpg = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+  await pm().loadBlob(jpg, 'photo', null, true); await sleep(200);
+  const file = await saveProject();
+  const { unzip } = await import('/src/io/zip.ts');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kept = unzip(bytes).get('original.jpg'), src = new Uint8Array(await jpg.arrayBuffer());
+  expect(kept?.length === src.length && kept.every((v, i) => v === src[i]), 'original.jpg is the file that was opened');
+  window.confirm = () => true;
+  const doc = st().doc;
+  const broken = bytes.slice(); broken[Math.floor(bytes.length / 2)] ^= 255;
+  for (const [what, b] of [['cut off', bytes.slice(0, bytes.length - 40)], ['corrupt', broken], ['not a project', src]]) {
+    await pm().loadFile(new File([b], 'bad.photomark'));
+    expect(st().doc === doc && /Could not open the project/.test(st().toast), `${what}: ${st().toast}`);
+  }
+});
+
 // ---------- phone layout (open /?mobile): no keyboard shortcuts, tools are picked from the bottom tabs ----------
 const mobileTests = [];
 const M = (id, name, fn) => mobileTests.push({ id, name, fn });

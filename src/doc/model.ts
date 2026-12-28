@@ -122,6 +122,7 @@ export type Doc = {
   unit: number; // original px per nominal style unit
   name: string; // base file name without extension
   path: string | null;
+  source: Blob | null; // the image file as it was opened (null when it came from the clipboard)
 };
 
 /**

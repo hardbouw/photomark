@@ -130,6 +130,39 @@ fn open_url(url: String) -> Result<(), String> {
     Err("not available on this platform".into())
 }
 
+/// The project last opened from Finder, kept until the editor asks for it: at launch the file
+/// arrives before the page is ready to listen.
+#[derive(Default)]
+struct OpenedFile(std::sync::Mutex<Option<String>>);
+
+#[tauri::command]
+fn take_opened_file(opened: tauri::State<'_, OpenedFile>) -> Option<String> {
+    opened.0.lock().ok()?.take()
+}
+
+/// Finder opened files with PhotoMark (double-click, Open With, or dropped on the Dock icon).
+#[cfg(target_os = "macos")]
+fn open_from_finder(app: &AppHandle, urls: &[tauri::Url]) {
+    use tauri::Manager;
+    let Some(path) = urls.iter().find_map(|u| u.to_file_path().ok()) else {
+        return;
+    };
+    if let Ok(mut slot) = app.state::<OpenedFile>().0.lock() {
+        *slot = Some(path.to_string_lossy().into_owned());
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        let _ = app.emit_to("main", "open-file", ());
+    } else if let Some(conf) = app.config().app.windows.first() {
+        // With no window at all the app is still launching, and Tauri makes the editor itself.
+        // Otherwise the editor was closed while the Image Preparer stayed open.
+        if !app.webview_windows().is_empty() {
+            let _ = tauri::WebviewWindowBuilder::from_config(app, conf).and_then(|b| b.build());
+        }
+    }
+}
+
 #[cfg(desktop)]
 fn item(
     app: &AppHandle,
@@ -181,8 +214,20 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
         .item(&item(
             app,
             "save-as",
-            "Save As…",
+            "Export Image…",
             Some("CmdOrCtrl+Shift+S"),
+        )?)
+        .item(&item(
+            app,
+            "save-project",
+            "Save Project",
+            Some("CmdOrCtrl+Alt+S"),
+        )?)
+        .item(&item(
+            app,
+            "save-project-as",
+            "Save Project As…",
+            Some("CmdOrCtrl+Alt+Shift+S"),
         )?)
         .item(&item(
             app,
@@ -330,12 +375,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .manage(OpenedFile::default())
         .invoke_handler(tauri::generate_handler![
             clipboard_write_png,
             clipboard_read_image,
             encode_webp,
             write_cache_file,
             open_url,
+            take_opened_file,
             #[cfg(desktop)]
             image_preparer::open_image_preparer,
             #[cfg(desktop)]
@@ -363,6 +410,12 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                open_from_finder(_app, urls);
+            }
+        });
 }

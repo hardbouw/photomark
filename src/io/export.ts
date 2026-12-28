@@ -142,14 +142,17 @@ export async function encode(settings: ExportSettings): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
+const fileBase = (path: string) => path.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
+
 function defaultFileName(format: Format) {
-  const doc = useStore.getState().doc!;
-  const base = doc.path ? `${doc.name}-edited` : doc.name;
+  const { doc, projectPath } = useStore.getState();
+  const base = projectPath ? fileBase(projectPath) : doc!.path ? `${doc!.name}-edited` : doc!.name;
   return `${base}.${extFor(format)}`;
 }
 
 function defaultDir() {
-  const p = useStore.getState().doc?.path;
+  const s = useStore.getState();
+  const p = s.projectPath ?? s.doc?.path;
   return p ? p.replace(/[\\/][^\\/]*$/, '') : null;
 }
 
@@ -197,7 +200,7 @@ export async function exportWithDialog(settings: ExportSettings) {
   await writeTo(finalPath, { ...settings, format: fmt });
 }
 
-/** ⌘S: write again to the last saved file, or ask where. */
+/** ⌘S on a picture that is not a project: write again to the last exported file, or ask where. */
 export async function quickSave() {
   const s = useStore.getState();
   if (!s.doc) return;

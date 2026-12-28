@@ -5,6 +5,7 @@ import { type Annotation, type Rotation, newId, outputSize } from './doc/model';
 import { useStore } from './doc/store';
 import { openDialog, pasteFromClipboard } from './io/import';
 import { copyResult, quickSave } from './io/export';
+import { saveProject } from './io/project';
 import { isTauri } from './io/native';
 import { TOOLS } from './tools/tools';
 import {
@@ -17,7 +18,7 @@ import { textSession } from './canvas/textSession';
 import { isAboutOpen, openAbout } from './ui/about';
 
 export type CommandId =
-  | 'open' | 'paste-image' | 'save' | 'save-as' | 'copy-result' | 'close-image' | 'quit'
+  | 'open' | 'paste-image' | 'save' | 'save-as' | 'save-project' | 'save-project-as' | 'copy-result' | 'close-image' | 'quit'
   | 'undo' | 'redo' | 'duplicate' | 'delete' | 'bring-forward' | 'send-backward' | 'select-all'
   | 'cut' | 'copy' | 'paste' | 'invert-selection' | 'deselect' | 'crop-selection'
   | 'crop' | 'resize' | 'rotate-left' | 'rotate-right' | 'flip-h' | 'flip-v'
@@ -40,7 +41,9 @@ const isTyping = () => isTextEntry();
 
 export async function confirmDiscard(action: string): Promise<boolean> {
   if (!st().dirty) return true;
-  const msg = `You have changes that have not been exported. ${action} anyway?`;
+  const msg = st().isProject
+    ? `This project has unsaved changes. ${action} anyway?`
+    : `You have changes that have not been saved or exported. ${action} anyway?`;
   if (isTauri()) return ask(msg, { title: 'PhotoMark', kind: 'warning', okLabel: action, cancelLabel: 'Cancel' });
   return window.confirm(msg);
 }
@@ -138,7 +141,11 @@ export async function run(cmd: CommandId) {
     case 'paste-image':
       return pasteFromClipboard();
     case 'save':
-      return s.doc && quickSave();
+      return s.doc && (s.isProject ? saveProject() : quickSave());
+    case 'save-project':
+      return s.doc && saveProject();
+    case 'save-project-as':
+      return s.doc && saveProject(true);
     case 'save-as':
       return s.doc && s.setDialog('export');
     case 'copy-result':
@@ -281,6 +288,11 @@ export function handleKeyDown(e: KeyboardEvent) {
       ']': 'bring-forward', '[': 'send-backward', '0': 'zoom-fit', '1': 'zoom-100', '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out',
       a: 'select-all', n: 'new-image', g: 'toggle-grid', r: 'toggle-rulers',
     };
+    if (e.code === 'KeyS' && e.altKey) { // by code: ⌥S types ß on a Mac
+      e.preventDefault();
+      run(e.shiftKey ? 'save-project-as' : 'save-project');
+      return;
+    }
     if (k === 'b' && e.shiftKey) {
       e.preventDefault();
       run(e.altKey ? 'ai-cutout' : 'remove-background');

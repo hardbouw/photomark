@@ -15,7 +15,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
 
 if (import.meta.env.DEV) {
   // Dev-only handle for debugging in the browser console.
-  Promise.all([import('./doc/store'), import('./io/import'), import('./io/export')]).then(([store, imp, exp]) => {
+  Promise.all([import('./doc/store'), import('./io/import'), import('./io/export'), import('./io/project')]).then(([store, imp, exp, project]) => {
     const testImage = async () => {
       const c = document.createElement('canvas');
       c.width = 3000;
@@ -35,7 +35,7 @@ if (import.meta.env.DEV) {
       await imp.loadBlob(blob, 'test', null, true);
     };
     (window as unknown as Record<string, unknown>).__pm = {
-      useStore: store.useStore, loadBlob: imp.loadBlob, renderOutput: exp.renderOutput, testImage,
+      useStore: store.useStore, loadBlob: imp.loadBlob, renderOutput: exp.renderOutput, loadFile: imp.loadFile, project, testImage,
     };
   });
 }

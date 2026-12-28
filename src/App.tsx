@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -17,7 +18,7 @@ import { AdjustDialog } from './ui/AdjustPanel';
 import { CanvasSizeDialog } from './ui/CanvasSizeDialog';
 import { SignatureDialog } from './ui/SignatureDialog';
 import { type CommandId, confirmDiscard, handleKeyDown, isTextEntry, run } from './commands';
-import { handlePasteEvent, loadBlob, loadPath } from './io/import';
+import { baseName, handlePasteEvent, loadFile, loadPath } from './io/import';
 import { isTauri } from './io/native';
 import { isAboutOpen } from './ui/about';
 import './App.css';
@@ -38,7 +39,7 @@ function useAsyncListener(subscribe: () => Promise<() => void>) {
 export default function App() {
   const doc = useStore((s) => s.doc);
   const dialog = useStore((s) => s.dialog);
-  const name = useStore((s) => s.doc?.name);
+  const name = useStore((s) => (s.projectPath ? baseName(s.projectPath) : s.doc?.name));
   const dirty = useStore((s) => s.dirty);
   const showRulers = useStore((s) => s.showRulers);
   const showStatus = useStore((s) => s.showStatus);
@@ -73,6 +74,18 @@ export default function App() {
   // Native menu
   useAsyncListener(async () => (isTauri() ? listen<string>('menu', (e) => run(e.payload as CommandId)) : () => {}));
 
+  // Projects opened from Finder: the app may still be starting, so Rust keeps the path until it is asked for.
+  useAsyncListener(async () => {
+    if (!isTauri()) return () => {};
+    const take = async () => {
+      const path = await invoke<string | null>('take_opened_file');
+      if (path) await loadPath(path);
+    };
+    const off = await listen('open-file', take);
+    take();
+    return off;
+  });
+
   // Drag and drop of files
   useAsyncListener(async () => {
     if (!isTauri()) {
@@ -85,7 +98,7 @@ export default function App() {
         e.preventDefault();
         setDragging(false);
         const f = e.dataTransfer?.files[0];
-        if (f) loadBlob(f, f.name.replace(/\.[^.]+$/, ''), null);
+        if (f) loadFile(f);
       };
       window.addEventListener('dragover', over);
       window.addEventListener('dragleave', leave);
@@ -107,7 +120,7 @@ export default function App() {
     });
   });
 
-  // Warn before closing with unexported changes
+  // Warn before closing with unsaved changes
   useAsyncListener(async () => {
     if (!isTauri()) {
       const before = (e: BeforeUnloadEvent) => {

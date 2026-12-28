@@ -50,6 +50,7 @@ export function TopBar() {
   const grid = useStore((s) => s.showGrid);
   const rulers = useStore((s) => s.showRulers);
   const status = useStore((s) => s.showStatus);
+  const isProject = useStore((s) => s.isProject);
   const off = !doc;
   return (
     <div className="topbar" data-tauri-drag-region>
@@ -59,7 +60,9 @@ export function TopBar() {
         <MenuItem label="New from clipboard" shortcut={K('⌥⌘V')} onSelect={() => run('paste-image')} />
         <MenuSep />
         <MenuItem label="Save" shortcut={K('⌘S')} disabled={off} onSelect={() => run('save')} />
-        <MenuItem label="Save as / Export…" shortcut={K('⇧⌘S')} disabled={off} onSelect={() => run('save-as')} />
+        <MenuItem label={isProject ? 'Export image…' : 'Save as / Export…'} shortcut={K('⇧⌘S')} disabled={off} onSelect={() => run('save-as')} />
+        <MenuItem label="Save project (keeps objects editable)" shortcut={K('⌥⌘S')} disabled={off} onSelect={() => run('save-project')} />
+        <MenuItem label="Save project as…" shortcut={K('⌥⇧⌘S')} disabled={off} onSelect={() => run('save-project-as')} />
         <MenuItem label="Copy result" shortcut={K('⇧⌘C')} disabled={off} onSelect={() => run('copy-result')} />
         <MenuSep />
         <MenuItem label="Image properties (resize)…" shortcut={K('⌥⌘I')} disabled={off} onSelect={() => run('resize')} />
@@ -83,10 +86,11 @@ export function TopBar() {
       <button className="rb preparer-btn" title="Image Preparer — remove the background, position the subject and export an exact-size PNG (opens its own window)"
         onMouseDown={keepFocus} onClick={() => run('image-preparer')}>{Icon.imagePreparer}Image Preparer</button>
       <div className="vsep" />
-      <button className="rb small" disabled={off} title={`Save (${K('⌘S')})`} onMouseDown={keepFocus} onClick={() => run('save')}>{Icon.save}</button>
+      <button className="rb small" disabled={off} title={`${isProject ? 'Save project' : 'Save'} (${K('⌘S')})`} onMouseDown={keepFocus} onClick={() => run('save')}>{Icon.save}</button>
       <button className="rb small" disabled={!canUndo} title={`Undo (${K('⌘Z')})`} onMouseDown={keepFocus} onClick={() => run('undo')}>{Icon.undo}</button>
       <button className="rb small" disabled={!canRedo} title={`Redo (${K('⇧⌘Z')})`} onMouseDown={keepFocus} onClick={() => run('redo')}>{Icon.redo}</button>
       <div className="spacer" data-tauri-drag-region />
+      <button disabled={off} onClick={() => run('save-project')} title={`Save a project you can open again, with every object still editable (${K('⌥⌘S')})`}>Save project</button>
       <button disabled={off} onClick={() => run('save-as')} title={`Export / Save As (${K('⇧⌘S')})`}>Export</button>
       <button className="primary" disabled={off} onClick={() => run('copy-result')} title={`Copy the finished image (${K('⇧⌘C')})`}>Copy result</button>
     </div>

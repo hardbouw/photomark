@@ -1,6 +1,6 @@
 // Runs the acceptance tests in headless Chrome (no extra packages: Chrome DevTools Protocol over
 // Node's built-in WebSocket). Needs the dev server: `npm run dev`, then `npm run test:at`.
-// Exits with code 1 when a test fails.
+// `ONLY=AT-31,M-01 npm run test:at` runs some tests. Exits with code 1 when a test fails.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -83,10 +83,13 @@ try {
   const cdp = await connect(await target());
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
+  const only = process.env.ONLY?.split(',');
+  const list = JSON.stringify(only) ?? '';
+  const wants = (prefix) => !only || only.some((id) => id.startsWith(prefix));
   const all = [
-    ...(await suite(cdp, 'Desktop layout', '/', 'runAll()', false)),
-    ...(await suite(cdp, 'Desktop layout, 800 px window', '/', "runAll(['AT-23'])", false, 800)),
-    ...(await suite(cdp, 'Phone layout', '/?mobile', 'runMobile()', true)),
+    ...(wants('AT-') ? await suite(cdp, 'Desktop layout', '/', `runAll(${list})`, false) : []),
+    ...(wants('AT-23') ? await suite(cdp, 'Desktop layout, 800 px window', '/', "runAll(['AT-23'])", false, 800) : []),
+    ...(wants('M-') ? await suite(cdp, 'Phone layout', '/?mobile', `runMobile(${list})`, true) : []),
   ];
   failed = all.filter((r) => r.result !== 'PASS').length;
   console.log(`\n${all.length - failed}/${all.length} passed`);

@@ -30,6 +30,7 @@ The Windows installer needs no administrator rights. It is not signed, so SmartS
 - **Adjust:** exposure, brightness, contrast, highlights, shadows, saturation, vibrance, warmth, tint and sharpness, applied non-destructively.
 - **Fill in form:** place a tick, cross, dot, today's date or text, or stamp a signature you draw once and keep on the device.
 - **Image Preparer (Mac, Windows and Linux):** the button next to View opens it in its own window: remove a background, position the subject and export a PNG of an exact size. AI Assist there is optional and online.
+- **Projects:** save your work as a `.photomark` project (⌥⌘S) and open it later with every object still selectable, movable and editable. On the Mac, double-click a project in Finder to open it. A project contains the whole original, also under redactions, so share an exported image instead. The file is a ZIP with JSON and PNGs: see [the format](docs/project-format.md).
 - **Export:** save at full size, 75 %, 50 %, 25 % or a custom width, or copy the result to the clipboard (⇧⌘C). The editor also has rulers, gridlines, a colour picker, undo/redo and a zoom slider.
 - **Android:** tool tabs at the bottom, an options sheet, pinch to zoom and pan, hideable top and bottom bars, and Save to gallery (`Pictures/PhotoMark`) and Share instead of file dialogs and the clipboard.
 
@@ -51,12 +52,13 @@ photomark/
 │   ├── tools/           # Tool definitions and form filling
 │   ├── ui/              # Ribbon, options bar, dialogs, status bar
 │   │   └── mobile/      # Phone layout
-│   ├── io/              # Import, export and native/mobile bridges
+│   ├── io/              # Import, export, project files and native/mobile bridges
 │   └── image-preparer/  # Copy of the Image-Preparer repo (don't edit here)
 ├── src-tauri/           # Tauri 2 (Rust) shell
 │   ├── src/lib.rs       # Native menu, clipboard image and PNG-to-WebP commands
 │   ├── src/image_preparer.rs  # Image Preparer window and its native commands
 │   ├── tauri.conf.json  # App config (macOS 13+ and Android 10+ minimums)
+│   ├── tauri.macos.conf.json  # Mac only: the .photomark file type
 │   └── gen/android/     # Generated Android Gradle project
 ├── public/models/       # u2netp.onnx model for AI cut-out
 ├── scripts/             # make-dmg.sh, build-fedora.sh

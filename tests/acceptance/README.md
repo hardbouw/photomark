@@ -14,7 +14,7 @@ npm run dev
 npm run test:at
 ```
 
-It exits with code 1 if anything fails. Set `CHROME_PATH` if Chrome is not in the usual place.
+`ONLY=AT-31,M-01 npm run test:at` runs some tests, and several such runs can go side by side. It exits with code 1 if anything fails. Set `CHROME_PATH` if Chrome is not in the usual place.
 
 To watch it in a browser instead, open http://localhost:1420/ and in the console run:
 
@@ -87,6 +87,10 @@ Leave out the APK to test what is installed. `ONLY=A-05,A-10` runs some tests. A
 | AT-28 | Background colour of an opaque selection, one undo step |
 | AT-29 | Image Preparer button next to View, and its window loads |
 | AT-30 | Text tool: the empty field after a click can be resized, and its text stays |
+| AT-31 | Project: all kinds of objects, crop, rotation, adjustments and transparency reopen the same, pixel for pixel |
+| AT-32 | Project: a reopened object is clicked, dragged, restyled and retyped, and ⌘S saves the project |
+| AT-33 | Project: exporting does not clear unsaved changes; undo to the saved state does |
+| AT-34 | Project: the original file is kept byte for byte; damaged files are refused |
 | M-01…M-08 | Phone: rectangle, redact, blur, numbers, rotate + undo, crop, remove bg, hide/show bars |
 
-Not covered: the macOS menu, native clipboard, file dialogs and WebP export (they need the installed Mac app), two-finger pinch zoom on Android (adb can't send multi-touch), and the Fedora package.
+Not covered: the macOS menu, opening projects from Finder, native clipboard, file dialogs and WebP export (they need the installed Mac app), two-finger pinch zoom on Android (adb can't send multi-touch), and the Fedora package.

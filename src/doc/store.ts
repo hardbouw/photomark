@@ -56,13 +56,15 @@ type State = PaintPrefs & {
   /** Formatting at the caret or of the highlighted letters while text is being edited. */
   textFmt: { type: AnnotationType; style: Style } | null;
   stepSeq: number;
-  savePath: string | null;
+  savePath: string | null; // last exported image
+  isProject: boolean; // opened from or saved as a project: Save then writes the project
+  projectPath: string | null; // its file (null in a browser, which can only download it)
   dialog: DialogKind;
   toast: string | null;
 };
 
 type Actions = {
-  setDoc: (doc: Doc) => void;
+  setDoc: (doc: Doc, project?: { snap: Snapshot; stepSeq: number; path: string | null }) => void;
   closeDoc: () => void;
   /** coalesce: repeated commits with the same key within a short time form one undo step (sliders). */
   commit: (fn: (s: Snapshot) => Snapshot, coalesce?: string, mergeAlways?: boolean) => void;
@@ -86,7 +88,10 @@ type Actions = {
   cancelCrop: () => void;
   setEditingText: (id: string | null) => void;
   nextStepSeq: () => number;
+  /** After an export or copy. A project keeps its unsaved changes: only saving the project itself clears them. */
   markSaved: (path?: string | null) => void;
+  /** `saved` is the state that was written; edits made while writing stay unsaved. */
+  markProjectSaved: (saved: Snapshot, path: string | null) => void;
   setDialog: (d: DialogKind) => void;
   showToast: (msg: string) => void;
   setPixelSel: (p: PixelSel | null) => void;
@@ -141,15 +146,19 @@ export const useStore = create<Store>((set, get) => ({
   textFmt: null,
   stepSeq: 1,
   savePath: null,
+  isProject: false,
+  projectPath: null,
   dialog: null,
   toast: null,
 
-  setDoc: (doc) => {
+  setDoc: (doc, project) => {
     history.clear();
     set({
       doc, transforms: emptyTransforms(), annotations: [], mask: null, matte: null, adjust: null, wandSel: null, selection: [], dirty: false,
       canUndo: false, canRedo: false, cropDraft: null, editingTextId: null, stepSeq: 1, pixelSel: null,
-      savePath: null, tool: get().tool === 'crop' ? 'select' : get().tool,
+      savePath: null, isProject: !!project, projectPath: project?.path ?? null,
+      tool: project || get().tool === 'crop' ? 'select' : get().tool,
+      ...(project && { ...project.snap, stepSeq: project.stepSeq }),
     });
     clean = snap(get());
     get().fit();
@@ -158,7 +167,7 @@ export const useStore = create<Store>((set, get) => ({
   closeDoc: () => {
     history.clear();
     set({ doc: null, annotations: [], mask: null, matte: null, adjust: null, wandSel: null, transforms: emptyTransforms(), selection: [], dirty: false,
-      canUndo: false, canRedo: false, cropDraft: null, editingTextId: null, savePath: null, pixelSel: null });
+      canUndo: false, canRedo: false, cropDraft: null, editingTextId: null, savePath: null, isProject: false, projectPath: null, pixelSel: null });
   },
 
   commit: (fn, coalesce, mergeAlways) => {
@@ -328,8 +337,14 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   markSaved: (path) => set((s) => {
+    const savePath = path === undefined ? s.savePath : path;
+    if (s.isProject) return { savePath };
     clean = snap(s);
-    return { dirty: false, savePath: path === undefined ? s.savePath : path };
+    return { dirty: false, savePath };
+  }),
+  markProjectSaved: (saved, path) => set((s) => {
+    clean = saved;
+    return { isProject: true, projectPath: path, dirty: isDirty(snap(s)) };
   }),
   setDialog: (dialog) => set({ dialog }),
   setPixelSel: (pixelSel) => set({ pixelSel }),
